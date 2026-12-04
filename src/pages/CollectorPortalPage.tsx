@@ -1,0 +1,269 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Scale, Truck } from 'lucide-react';
+import { useReLoop } from '../context/ReLoopContext';
+import { formatInrFromPaise } from '../lib/lifecycle';
+
+export const CollectorPortalPage: React.FC = () => {
+  const {
+    effectiveRole,
+    demoMode,
+    setDemoPortalRole,
+    pickupRequests,
+    transitionPickupStatus,
+  } = useReLoop();
+
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (effectiveRole !== 'collector' && effectiveRole !== 'admin') {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 space-y-4">
+        <div className="p-8 rounded-2xl bg-white border border-[#242D28]/12 space-y-4">
+          <h1 className="font-display text-2xl font-semibold text-[#163D2B]">
+            Collector Portal Access Restricted
+          </h1>
+          <p className="text-sm text-[#55615A]">
+            Field collector dispatch requires an authorized collector credential in /staff/{'{uid}'}.
+            {demoMode &&
+              ' In Public Demonstration Mode, you can preview the Collector Portal using the role switcher below.'}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {demoMode && (
+              <button
+                type="button"
+                onClick={() => setDemoPortalRole('collector')}
+                className="px-4 py-2.5 rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium"
+              >
+                Switch to Collector (Demo)
+              </button>
+            )}
+            <Link
+              to="/"
+              className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#163D2B]"
+            >
+              Return Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const runAction = async (fn: () => Promise<void>, okText: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await fn();
+      setFeedback(okText);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update collection status.');
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#242D28]/10 pb-6">
+        <div className="space-y-1">
+          <p className="text-xs font-medium uppercase tracking-wider text-[#287A50]">
+            Field Logistics · Jabalpur Dispatch
+          </p>
+          <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
+            Collector Portal
+          </h1>
+          <p className="text-sm text-[#55615A]">
+            Accept assigned pickups, update arrival progress, record measured weights, and confirm partner handover.
+          </p>
+        </div>
+      </header>
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-[#CDE89A]/40 text-xs font-medium text-[#163D2B] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
+          <span>{feedback}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {pickupRequests.map((req) => {
+          const weightVal = weightInputs[req.id] ?? (req.actualWeightKg ? String(req.actualWeightKg) : req.estimatedWeightKg ? String(req.estimatedWeightKg) : '5');
+          return (
+            <article
+              key={req.id}
+              className="rounded-2xl bg-white border border-[#242D28]/12 p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-mono text-[#55615A] tabular-nums">
+                    {req.referenceCode} · {req.serviceCategory} · {req.generalLocality}
+                  </p>
+                  <h2 className="font-display text-xl font-semibold text-[#163D2B]">
+                    {req.itemTitle}
+                  </h2>
+                  <p className="text-xs text-[#55615A]">
+                    Slot: {req.slotDate} ({req.slotWindow}) · Indicative: {formatInrFromPaise(req.indicativePricePaise)}
+                  </p>
+                  {req.privateLocation?.street && (
+                    <p className="text-xs text-[#163D2B] font-medium">
+                      Assigned Pickup Address: {req.privateLocation.street}, {req.privateLocation.locality}
+                    </p>
+                  )}
+                </div>
+
+                <div className="text-right">
+                  <span className="text-sm font-semibold text-[#287A50]">
+                    {req.status.replace(/_/g, ' ')}
+                  </span>
+                  <p className="text-xs text-[#55615A]">
+                    {typeof req.actualWeightKg === 'number'
+                      ? `Measured: ${req.actualWeightKg} kg`
+                      : `Estimated: ${req.estimatedWeightKg ?? '—'} kg`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#242D28]/10">
+                {(req.status === 'requested' || req.status === 'awaiting_partner_acceptance') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          transitionPickupStatus({
+                            requestId: req.id,
+                            toStatus: 'accepted',
+                            note: 'Accepted by field collector.',
+                          }),
+                        `Accepted ${req.referenceCode}.`
+                      )
+                    }
+                    className="px-4 py-2 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-xs font-medium"
+                  >
+                    Accept Pickup
+                  </button>
+                )}
+
+                {(req.status === 'accepted' || req.status === 'scheduled' || req.status === 'collector_assigned') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          transitionPickupStatus({
+                            requestId: req.id,
+                            toStatus: 'collector_en_route',
+                            note: 'Collector dispatched and en route to Jabalpur pickup address.',
+                          }),
+                        `${req.referenceCode} marked En Route.`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-[#287A50] text-white text-xs font-medium"
+                  >
+                    <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Mark En Route</span>
+                  </button>
+                )}
+
+                {req.status === 'collector_en_route' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          transitionPickupStatus({
+                            requestId: req.id,
+                            toStatus: 'items_collected',
+                            note: 'Items collected from citizen.',
+                          }),
+                        `${req.referenceCode} marked Items Collected.`
+                      )
+                    }
+                    className="px-4 py-2 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-xs font-medium"
+                  >
+                    Confirm Items Collected
+                  </button>
+                )}
+
+                {req.status === 'items_collected' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-[#163D2B]">
+                      <Scale className="w-3.5 h-3.5 text-[#287A50]" aria-hidden="true" />
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        value={weightVal}
+                        onChange={(e) =>
+                          setWeightInputs((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        aria-label={`Actual weight in kg for ${req.referenceCode}`}
+                        className="w-24 rounded-lg border border-[#242D28]/20 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <span>kg</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parsed = Number(weightVal);
+                        if (!Number.isFinite(parsed) || parsed <= 0) {
+                          setErrorMsg('Enter a valid positive weight in kg.');
+                          return;
+                        }
+                        void runAction(
+                          () =>
+                            transitionPickupStatus({
+                              requestId: req.id,
+                              toStatus: 'weight_recorded',
+                              actualWeightKg: parsed,
+                              note: `Collector recorded verified weight: ${parsed} kg.`,
+                            }),
+                          `Weight ${parsed} kg recorded for ${req.referenceCode}.`
+                        );
+                      }}
+                      className="px-4 py-2 min-h-[44px] rounded-xl bg-[#287A50] text-white text-xs font-medium"
+                    >
+                      Record Verified Weight
+                    </button>
+                  </div>
+                )}
+
+                {(req.status === 'weight_recorded' || req.status === 'final_price_accepted') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          transitionPickupStatus({
+                            requestId: req.id,
+                            toStatus: 'material_handed_over',
+                            note: 'Material physically handed over to authorized Jabalpur facility.',
+                          }),
+                        `${req.referenceCode} handed over to partner facility.`
+                      )
+                    }
+                    className="px-4 py-2 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-xs font-medium"
+                  >
+                    Hand Over to Partner
+                  </button>
+                )}
+
+                <Link
+                  to={`/orders/${req.id}`}
+                  className="text-xs font-medium text-[#55615A] hover:text-[#163D2B] ml-auto"
+                >
+                  Open Timeline →
+                </Link>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

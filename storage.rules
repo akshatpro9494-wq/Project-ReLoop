@@ -1,0 +1,42 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Publicly moderated listing images: only owner can upload/delete; readable when uploaded
+    match /listings/{ownerUid}/{listingId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && request.auth.uid == ownerUid;
+    }
+
+    // Private collection & dispute evidence: strictly restricted to owner or assigned staff
+    match /collections/{citizenUid}/{requestId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == citizenUid ||
+        request.auth.token.role == 'admin' ||
+        request.auth.token.role == 'collector' ||
+        request.auth.token.role == 'partner'
+      );
+      allow create, update: if isSignedIn()
+        && request.auth.uid == citizenUid
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && request.auth.uid == citizenUid;
+    }
+  }
+}

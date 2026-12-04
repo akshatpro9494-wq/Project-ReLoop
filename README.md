@@ -1,11 +1,25 @@
-<div align="center">
+# ReLoop — Waste Less. Live Better.
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Circular resource recovery, repair, donation, and verified scrap logistics starting in **Jabalpur, Madhya Pradesh**.
 
-  <h1>Built with AI Studio</h2>
+## Core Capabilities
+- **6 Circular Services**: Recycle, E-Waste (with isolated lithium battery safety), Donate, Repair, Exchange, and Sell Scrap.
+- **Role-Based Portals**: Citizen, Collector, Partner, and Administrator portals backed by Cloud Firestore security rules (`/admins/{uid}`, `/staff/{uid}`) plus an isolated Public Demonstration Mode.
+- **MediaDevices Camera + Upload**: Live webcam capture (`facingMode: { ideal: "environment" }`), retake, track cleanup on unmount, drag-and-drop upload, in-browser EXIF/GPS stripping, and Firebase Storage persistence.
+- **3-Mode Jabalpur Location Picker**: Explicit geolocation trigger, lazy-loaded Leaflet OpenStreetMap pin picker centered on `[23.1815, 79.9864]`, and manual/saved private addresses.
+- **Honest Payment & Lifecycle Accounting**: Separates indicative estimates from verified post-weighing prices, supports private citizen UPI payout preferences (`/settings/payouts`), and enforces manual reconciliation rather than fabricated payment confirmation.
+- **Bilingual UI & PWA**: Full English and Hindi (`हिन्दी`) switcher, Service Worker caching, and IndexedDB local draft persistence.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Local Development
+```bash
+bun install
+npm run dev
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Verification Commands
+```bash
+npm run lint
+npx eslint firestore.rules
+npm test
+npm run build
+```

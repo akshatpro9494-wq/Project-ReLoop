@@ -1,0 +1,621 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isCollectorStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'collector'
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+
+    function isPartnerStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'partner'
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'role', 'preferredLanguage', 'totalCollectedKg', 'totalRecycledKg', 'completedCollections', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.role in ['citizen', 'collector', 'partner', 'admin']
+        && data.preferredLanguage in ['en', 'hi']
+        && (!('totalCollectedKg' in data) || data.totalCollectedKg is number)
+        && (!('totalRecycledKg' in data) || data.totalRecycledKg is number)
+        && (!('completedCollections' in data) || data.completedCollections is int);
+    }
+
+    function isValidPrivateUserProfile(data) {
+      return data.keys().hasAll(['uid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'upiId', 'maskedUpiId', 'accountHolderName', 'preferredPayoutMethod', 'updatedAt'])
+        && isValidId(data.uid)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100 && data.upiId.matches('^[a-zA-Z0-9._\\-]{2,64}@[a-zA-Z0-9]{2,32}$')))
+        && (!('maskedUpiId' in data) || (data.maskedUpiId is string && data.maskedUpiId.size() <= 100))
+        && (!('accountHolderName' in data) || (data.accountHolderName is string && data.accountHolderName.size() <= 100))
+        && (!('preferredPayoutMethod' in data) || data.preferredPayoutMethod in ['upi', 'cash_on_pickup']);
+    }
+
+    function isValidSavedAddress(data) {
+      return data.keys().hasAll(['id', 'userId', 'label', 'city', 'locality', 'street', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'label', 'city', 'locality', 'street', 'building', 'landmark', 'instructions', 'lat', 'lng', 'isDefault', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+        && data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 100
+        && data.street is string && data.street.size() >= 1 && data.street.size() <= 160
+        && (!('building' in data) || (data.building is string && data.building.size() <= 120))
+        && (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 120))
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 240))
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && data.isDefault is bool;
+    }
+
+    function isValidPartner(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'organizationType', 'categories', 'serviceZones', 'verified', 'active', 'available', 'isDemoData', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'organizationType', 'categories', 'serviceZones', 'indicativePricing', 'verified', 'active', 'available', 'isDemoData', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.organizationType in ['scrap_dealer', 'recycler', 'repair_centre', 'ngo', 'collector_hub']
+        && data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 10 && data.categories[0] is string
+        && data.serviceZones is list && data.serviceZones.size() >= 1 && data.serviceZones.size() <= 20 && data.serviceZones[0] is string
+        && data.verified is bool
+        && data.active is bool
+        && data.available is bool
+        && data.isDemoData is bool;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'title', 'description', 'serviceCategory', 'materialCategory', 'condition', 'quantity', 'indicativePricePaise', 'imageUrls', 'generalLocality', 'availability', 'status', 'isDemoData', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'title', 'description', 'serviceCategory', 'materialCategory', 'condition', 'quantity', 'estimatedWeightKg', 'indicativePricePaise', 'imageUrls', 'generalLocality', 'availability', 'status', 'isDemoData', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1500
+        && data.serviceCategory in ['recycle', 'e-waste', 'donate', 'repair', 'exchange', 'sell-scrap']
+        && data.materialCategory is string && data.materialCategory.size() >= 2 && data.materialCategory.size() <= 60
+        && data.condition in ['new', 'like_new', 'good', 'fair', 'for_parts', 'scrap']
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 10000
+        && (!('estimatedWeightKg' in data) || (data.estimatedWeightKg is number && data.estimatedWeightKg >= 0 && data.estimatedWeightKg <= 50000))
+        && data.indicativePricePaise is int && data.indicativePricePaise >= 0 && data.indicativePricePaise <= 100000000
+        && data.imageUrls is list && data.imageUrls.size() <= 6 && (data.imageUrls.size() == 0 || data.imageUrls[0] is string)
+        && data.generalLocality is string && data.generalLocality.size() >= 2 && data.generalLocality.size() <= 100
+        && data.availability in ['available', 'reserved', 'completed', 'archived']
+        && data.status in ['active', 'flagged', 'removed']
+        && data.isDemoData is bool;
+    }
+
+    function isValidPickupRequest(data) {
+      return data.keys().hasAll(['id', 'referenceCode', 'citizenUid', 'partnerId', 'serviceCategory', 'materialCategory', 'itemTitle', 'indicativePricePaise', 'paymentDirection', 'paymentMethod', 'paymentStatus', 'status', 'outcome', 'slotDate', 'slotWindow', 'generalLocality', 'photoUrls', 'idempotencyKey', 'revision', 'isDemoData', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'referenceCode', 'citizenUid', 'collectorUid', 'partnerId', 'serviceCategory', 'materialCategory', 'itemTitle', 'itemDescription', 'estimatedWeightKg', 'actualWeightKg', 'indicativePricePaise', 'proposedPricePaise', 'finalPricePaise', 'paymentDirection', 'paymentMethod', 'paymentStatus', 'externalPaymentRef', 'status', 'outcome', 'slotDate', 'slotWindow', 'generalLocality', 'photoUrls', 'idempotencyKey', 'revision', 'isDemoData', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32 && data.referenceCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.citizenUid)
+        && (!('collectorUid' in data) || (data.collectorUid is string && data.collectorUid.size() <= 128))
+        && isValidId(data.partnerId)
+        && data.serviceCategory in ['recycle', 'e-waste', 'donate', 'repair', 'exchange', 'sell-scrap']
+        && data.materialCategory is string && data.materialCategory.size() >= 2 && data.materialCategory.size() <= 60
+        && data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 140
+        && (!('itemDescription' in data) || (data.itemDescription is string && data.itemDescription.size() <= 1500))
+        && (!('estimatedWeightKg' in data) || (data.estimatedWeightKg is number && data.estimatedWeightKg >= 0 && data.estimatedWeightKg <= 50000))
+        && (!('actualWeightKg' in data) || (data.actualWeightKg is number && data.actualWeightKg >= 0 && data.actualWeightKg <= 50000))
+        && data.indicativePricePaise is int && data.indicativePricePaise >= 0
+        && (!('proposedPricePaise' in data) || (data.proposedPricePaise is int && data.proposedPricePaise >= 0))
+        && (!('finalPricePaise' in data) || (data.finalPricePaise is int && data.finalPricePaise >= 0))
+        && data.paymentDirection in ['citizen_pays', 'partner_pays', 'none']
+        && data.paymentMethod in ['upi', 'card_unavailable', 'netbanking_unavailable', 'cash_on_pickup', 'none']
+        && data.paymentStatus in ['not_applicable', 'method_selected', 'initiated_externally', 'reported_by_participant', 'awaiting_verification', 'manually_reconciled', 'cancelled_or_failed', 'disputed']
+        && (!('externalPaymentRef' in data) || (data.externalPaymentRef is string && data.externalPaymentRef.size() <= 120))
+        && data.status in ['draft', 'requested', 'awaiting_partner_acceptance', 'accepted', 'scheduled', 'collector_assigned', 'collector_en_route', 'collection_attempted', 'items_collected', 'weight_recorded', 'final_price_proposed', 'final_price_accepted', 'awaiting_external_payment', 'material_handed_over', 'processing_in_progress', 'repaired', 'donated', 'reused', 'recycled', 'completed', 'cancelled', 'rejected', 'disputed']
+        && data.outcome in ['pending', 'repaired', 'donated', 'reused', 'recycled', 'incomplete']
+        && data.slotDate is string && data.slotDate.size() >= 8 && data.slotDate.size() <= 20
+        && data.slotWindow is string && data.slotWindow.size() >= 3 && data.slotWindow.size() <= 40
+        && data.generalLocality is string && data.generalLocality.size() >= 2 && data.generalLocality.size() <= 100
+        && data.photoUrls is list && data.photoUrls.size() <= 6 && (data.photoUrls.size() == 0 || data.photoUrls[0] is string)
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128
+        && data.revision is int && data.revision >= 1
+        && data.isDemoData is bool;
+    }
+
+    function isValidPrivatePickupLocation(data) {
+      return data.keys().hasAll(['requestId', 'citizenUid', 'city', 'locality', 'street', 'sourceMode', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'citizenUid', 'city', 'locality', 'street', 'building', 'landmark', 'instructions', 'lat', 'lng', 'accuracyMeters', 'sourceMode', 'updatedAt'])
+        && isValidId(data.requestId)
+        && isValidId(data.citizenUid)
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+        && data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 100
+        && data.street is string && data.street.size() >= 1 && data.street.size() <= 160
+        && (!('building' in data) || (data.building is string && data.building.size() <= 120))
+        && (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 120))
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 240))
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && (!('accuracyMeters' in data) || (data.accuracyMeters is number && data.accuracyMeters >= 0))
+        && data.sourceMode in ['geolocation', 'map_pin', 'manual'];
+    }
+
+    function isValidPickupEvent(data) {
+      return data.keys().hasAll(['id', 'requestId', 'citizenUid', 'actorUid', 'actorRole', 'toStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'citizenUid', 'actorUid', 'actorRole', 'fromStatus', 'toStatus', 'note', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.requestId)
+        && isValidId(data.citizenUid)
+        && isValidId(data.actorUid)
+        && data.actorRole in ['citizen', 'collector', 'partner', 'admin']
+        && (!('fromStatus' in data) || (data.fromStatus is string && data.fromStatus.size() <= 40))
+        && data.toStatus is string && data.toStatus.size() >= 2 && data.toStatus.size() <= 40
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'body', 'deepLink', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 400
+        && (!('deepLink' in data) || (data.deepLink is string && data.deepLink.size() <= 200))
+        && data.read is bool;
+    }
+
+    function isValidDispute(data) {
+      return data.keys().hasAll(['id', 'requestId', 'reporterUid', 'reasonCode', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'reporterUid', 'reasonCode', 'description', 'status', 'resolutionNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.requestId)
+        && isValidId(data.reporterUid)
+        && data.reasonCode in ['weight_mismatch', 'price_disagreement', 'payment_unverified', 'missed_pickup', 'item_condition', 'other']
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.status in ['open', 'under_review', 'resolved', 'rejected']
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 500));
+    }
+
+    function isValidExternalPayment(data) {
+      return data.keys().hasAll(['id', 'requestId', 'citizenUid', 'partnerId', 'direction', 'method', 'amountPaise', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'citizenUid', 'partnerId', 'direction', 'method', 'amountPaise', 'status', 'txRef', 'reconciledByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.requestId)
+        && isValidId(data.citizenUid)
+        && isValidId(data.partnerId)
+        && data.direction in ['citizen_pays', 'partner_pays']
+        && data.method in ['upi', 'cash_on_pickup']
+        && data.amountPaise is int && data.amountPaise >= 0
+        && data.status in ['method_selected', 'initiated_externally', 'reported_by_participant', 'awaiting_verification', 'manually_reconciled', 'cancelled_or_failed', 'disputed']
+        && (!('txRef' in data) || (data.txRef is string && data.txRef.size() <= 120))
+        && (!('reconciledByUid' in data) || isValidId(data.reconciledByUid));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400;
+    }
+
+    function isValidAppSetting(data) {
+      return data.keys().hasAll(['id', 'liveListingsEnabled', 'liveCollectionsEnabled', 'externalUpiEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'liveListingsEnabled', 'liveCollectionsEnabled', 'externalUpiEnabled', 'confirmedUpiVpa', 'confirmedUpiName', 'updatedAt'])
+        && isValidId(data.id)
+        && data.liveListingsEnabled is bool
+        && data.liveCollectionsEnabled is bool
+        && data.externalUpiEnabled is bool
+        && (!('confirmedUpiVpa' in data) || (data.confirmedUpiVpa is string && data.confirmedUpiVpa.size() <= 100))
+        && (!('confirmedUpiName' in data) || (data.confirmedUpiName is string && data.confirmedUpiName.size() <= 100));
+    }
+
+    // --- Collection Rules ---
+
+    // Health check document for connection verification
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admins registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+      allow list: if false;
+      allow create, update, delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // Staff roles registry
+    match /staff/{staffId} {
+      allow get: if isValidId(staffId) && (isOwner(staffId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update, delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // Users public-safe profile
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'citizen'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'preferredLanguage', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Private PII & UPI Payout subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isValidId(userId) && isValidId(docId)
+          && isOwner(userId)
+          && isValidPrivateUserProfile(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId)
+          && isOwner(userId)
+          && isValidPrivateUserProfile(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Saved private pickup addresses
+      match /savedAddresses/{addressId} {
+        allow get: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isValidId(userId) && isValidId(addressId)
+          && isOwner(userId)
+          && isValidSavedAddress(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().id == addressId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(addressId)
+          && isOwner(userId)
+          && isValidSavedAddress(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Partners directory
+    match /partners/{partnerId} {
+      allow get: if isValidId(partnerId) && (
+        existing().verified == true || existing().isDemoData == true || isOwner(existing().ownerUid) || isAdmin()
+      );
+      allow list: if resource.data.verified == true || resource.data.isDemoData == true;
+
+      allow create: if isValidId(partnerId)
+        && isSignedIn()
+        && isValidPartner(incoming())
+        && incoming().id == partnerId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().verified == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(partnerId)
+        && isSignedIn()
+        && isValidPartner(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerUid)
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categories', 'serviceZones', 'indicativePricing', 'available', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(partnerId) && isAdmin();
+    }
+
+    // Public Marketplace Listings (generalized locality only)
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'active' || isOwner(existing().ownerUid) || isAdmin()
+      );
+      allow list: if resource.data.status == 'active';
+
+      allow create: if isValidId(listingId)
+        && isSignedIn()
+        && isValidListing(incoming())
+        && incoming().id == listingId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(listingId)
+        && isSignedIn()
+        && isValidListing(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerUid)
+            && !(existing().status == 'removed')
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'materialCategory', 'condition', 'quantity', 'estimatedWeightKg', 'indicativePricePaise', 'imageUrls', 'generalLocality', 'availability', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(listingId) && (isOwner(existing().ownerUid) || isAdmin());
+    }
+
+    // Pickup Requests & Lifecycle State Machine
+    match /pickupRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        existing().citizenUid == request.auth.uid ||
+        existing().collectorUid == request.auth.uid ||
+        isCollectorStaff() ||
+        isPartnerStaff() ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.citizenUid == request.auth.uid ||
+        resource.data.collectorUid == request.auth.uid
+      );
+
+      allow create: if isValidId(requestId)
+        && isSignedIn()
+        && isValidPickupRequest(incoming())
+        && incoming().id == requestId
+        && incoming().citizenUid == request.auth.uid
+        && incoming().status in ['draft', 'requested']
+        && incoming().paymentStatus in ['not_applicable', 'method_selected']
+        && incoming().outcome == 'pending'
+        && incoming().revision == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/partners/$(incoming().partnerId));
+
+      allow update: if isValidId(requestId)
+        && isSignedIn()
+        && isValidPickupRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().citizenUid == existing().citizenUid
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().revision == existing().revision + 1
+        && (
+          isAdmin() ||
+          (
+            !(existing().status in ['completed', 'cancelled', 'rejected']) && (
+              // Citizen action: cancel, reschedule, accept proposed price, or report external payment
+              (
+                isOwner(existing().citizenUid)
+                && incoming().paymentStatus != 'manually_reconciled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'slotDate', 'slotWindow', 'finalPricePaise', 'paymentMethod', 'paymentStatus', 'externalPaymentRef', 'revision', 'updatedAt'])
+                && incoming().status in ['requested', 'cancelled', 'final_price_accepted', 'awaiting_external_payment', 'disputed']
+              ) ||
+              // Collector action: accept, en-route, collect, record weight, handover
+              (
+                isCollectorStaff()
+                && (!('collectorUid' in existing()) || existing().collectorUid == request.auth.uid)
+                && incoming().collectorUid == request.auth.uid
+                && incoming().paymentStatus != 'manually_reconciled'
+                && incoming().status in ['accepted', 'scheduled', 'collector_assigned', 'collector_en_route', 'collection_attempted', 'items_collected', 'weight_recorded', 'material_handed_over', 'disputed']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['collectorUid', 'status', 'actualWeightKg', 'revision', 'updatedAt'])
+              ) ||
+              // Partner action: accept/reject, propose final price, record processing outcome, reconcile external payment
+              (
+                isPartnerStaff()
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proposedPricePaise', 'finalPricePaise', 'paymentStatus', 'outcome', 'revision', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+
+      // Master Gate for precise pickup location (PII isolated from public/unassigned reads)
+      match /privateLocation/{docId} {
+        allow get: if isValidId(requestId) && isValidId(docId) && isSignedIn() && (
+          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid ||
+          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.collectorUid == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if false;
+        allow create: if isValidId(requestId) && isValidId(docId)
+          && isSignedIn()
+          && isValidPrivatePickupLocation(incoming())
+          && incoming().requestId == requestId
+          && incoming().citizenUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid;
+        allow update: if isValidId(requestId) && isValidId(docId)
+          && isSignedIn()
+          && isValidPrivatePickupLocation(incoming())
+          && incoming().requestId == existing().requestId
+          && incoming().citizenUid == existing().citizenUid
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid;
+        allow delete: if isValidId(requestId) && isValidId(docId) && isAdmin();
+      }
+
+      // Append-only chronological event trail
+      match /events/{eventId} {
+        allow get: if isValidId(requestId) && isValidId(eventId) && isSignedIn() && (
+          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid ||
+          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.collectorUid == request.auth.uid ||
+          isCollectorStaff() ||
+          isPartnerStaff() ||
+          isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.citizenUid == request.auth.uid ||
+          resource.data.actorUid == request.auth.uid
+        );
+        allow create: if isValidId(requestId) && isValidId(eventId)
+          && isSignedIn()
+          && isValidPickupEvent(incoming())
+          && incoming().requestId == requestId
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/pickupRequests/$(requestId));
+        allow update, delete: if false;
+      }
+    }
+
+    // External Payment Records (honest manual/external status tracking)
+    match /externalPaymentRecords/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (
+        existing().citizenUid == request.auth.uid || isPartnerStaff() || isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.citizenUid == request.auth.uid;
+
+      allow create: if isValidId(recordId)
+        && isSignedIn()
+        && isValidExternalPayment(incoming())
+        && incoming().id == recordId
+        && incoming().citizenUid == request.auth.uid
+        && incoming().status in ['method_selected', 'initiated_externally', 'reported_by_participant']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(recordId)
+        && isSignedIn()
+        && isValidExternalPayment(incoming())
+        && incoming().citizenUid == existing().citizenUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isPartnerStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txRef', 'reconciledByUid', 'updatedAt'])) ||
+          (isOwner(existing().citizenUid) && incoming().status in ['initiated_externally', 'reported_by_participant', 'awaiting_verification', 'cancelled_or_failed'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txRef', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && (incoming().userId == request.auth.uid || isAdmin() || isCollectorStaff() || isPartnerStaff())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isOwner(existing().userId)
+        && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isOwner(existing().userId);
+    }
+
+    // Disputes
+    match /disputes/{disputeId} {
+      allow get: if isValidId(disputeId) && isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.reporterUid == request.auth.uid;
+      allow create: if isValidId(disputeId)
+        && isSignedIn()
+        && isValidDispute(incoming())
+        && incoming().id == disputeId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(disputeId)
+        && isAdmin()
+        && isValidDispute(incoming())
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Immutable Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Operational Settings (feature flags and confirmed payment destination)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && isAdmin()
+        && isValidAppSetting(incoming())
+        && incoming().id == settingId
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,329 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, FileCheck2, IndianRupee } from 'lucide-react';
+import { useReLoop } from '../context/ReLoopContext';
+import { formatInrFromPaise } from '../lib/lifecycle';
+import type { ProcessingOutcome } from '../types/domain';
+
+export const PartnerPortalPage: React.FC = () => {
+  const {
+    effectiveRole,
+    demoMode,
+    setDemoPortalRole,
+    partners,
+    pickupRequests,
+    transitionPickupStatus,
+    updatePickupPayment,
+    updatePartnerConfig,
+  } = useReLoop();
+
+  const [priceInputs, setPriceInputs] = useState<Record<string, string>>({});
+  const [outcomeInputs, setOutcomeInputs] = useState<Record<string, ProcessingOutcome>>({});
+  const [reconRefInputs, setReconRefInputs] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (effectiveRole !== 'partner' && effectiveRole !== 'admin') {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 space-y-4">
+        <div className="p-8 rounded-2xl bg-white border border-[#242D28]/12 space-y-4">
+          <h1 className="font-display text-2xl font-semibold text-[#163D2B]">
+            Partner Portal Access Restricted
+          </h1>
+          <p className="text-sm text-[#55615A]">
+            Partner operations require an authorized partner record in /staff/{'{uid}'}.
+            {demoMode &&
+              ' In Public Demonstration Mode, you can preview the Partner Portal below.'}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {demoMode && (
+              <button
+                type="button"
+                onClick={() => setDemoPortalRole('partner')}
+                className="px-4 py-2.5 rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium"
+              >
+                Switch to Partner (Demo)
+              </button>
+            )}
+            <Link
+              to="/"
+              className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#163D2B]"
+            >
+              Return Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const primaryPartner = partners[0];
+
+  const runAction = async (fn: () => Promise<void>, okText: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await fn();
+      setFeedback(okText);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Partner operation failed.');
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#242D28]/10 pb-6">
+        <div className="space-y-1">
+          <p className="text-xs font-medium uppercase tracking-wider text-[#287A50]">
+            Recycler · Scrap Dealer · Repair · NGO Facility
+          </p>
+          <h1 className="font-display text-3xl font-semibold text-[#163D2B]">Partner Portal</h1>
+          <p className="text-sm text-[#55615A]">
+            Manage facility availability, propose verified post-weighing prices, reconcile external payments, and log final outcomes.
+          </p>
+        </div>
+
+        {primaryPartner && (
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(
+                () =>
+                  updatePartnerConfig(primaryPartner.id, {
+                    available: !primaryPartner.available,
+                  }),
+                `Facility availability set to ${!primaryPartner.available ? 'Accepting Pickups' : 'Paused'}.`
+              )
+            }
+            className={`px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-medium border ${
+              primaryPartner.available
+                ? 'bg-[#CDE89A]/40 border-[#287A50]/40 text-[#163D2B]'
+                : 'bg-white border-[#242D28]/20 text-[#55615A]'
+            }`}
+          >
+            {primaryPartner.name}: {primaryPartner.available ? 'Accepting Pickups' : 'Paused'}
+          </button>
+        )}
+      </header>
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-[#CDE89A]/40 text-xs font-medium text-[#163D2B] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
+          <span>{feedback}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {pickupRequests.map((req) => {
+          const defaultRupees = String(
+            Math.round((req.proposedPricePaise ?? req.indicativePricePaise) / 100)
+          );
+          const priceRupees = priceInputs[req.id] ?? defaultRupees;
+          const selectedOutcome = outcomeInputs[req.id] ?? 'recycled';
+          const reconRef = reconRefInputs[req.id] ?? req.externalPaymentRef ?? '';
+
+          return (
+            <article
+              key={req.id}
+              className="rounded-2xl bg-white border border-[#242D28]/12 p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-mono text-[#55615A] tabular-nums">
+                    {req.referenceCode} · {req.serviceCategory} · {req.generalLocality}
+                  </p>
+                  <h2 className="font-display text-xl font-semibold text-[#163D2B]">
+                    {req.itemTitle}
+                  </h2>
+                  <p className="text-xs text-[#55615A]">
+                    Weight:{' '}
+                    {typeof req.actualWeightKg === 'number'
+                      ? `${req.actualWeightKg} kg verified`
+                      : `${req.estimatedWeightKg ?? '—'} kg estimated`}{' '}
+                    · Payment: {req.paymentMethod.replace(/_/g, ' ')} ({req.paymentStatus.replace(/_/g, ' ')})
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <p className="text-sm font-semibold text-[#287A50]">
+                    {req.status.replace(/_/g, ' ')}
+                  </p>
+                  <p className="text-xs font-mono text-[#163D2B] tabular-nums">
+                    {typeof req.finalPricePaise === 'number'
+                      ? `Final: ${formatInrFromPaise(req.finalPricePaise)}`
+                      : `Indicative: ${formatInrFromPaise(req.indicativePricePaise)}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#242D28]/10">
+                {(req.status === 'requested' || req.status === 'awaiting_partner_acceptance') && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runAction(
+                          () =>
+                            transitionPickupStatus({
+                              requestId: req.id,
+                              toStatus: 'accepted',
+                              note: 'Facility accepted pickup request.',
+                            }),
+                          `Accepted ${req.referenceCode}.`
+                        )
+                      }
+                      className="px-4 py-2 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-xs font-medium"
+                    >
+                      Accept Request
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runAction(
+                          () =>
+                            transitionPickupStatus({
+                              requestId: req.id,
+                              toStatus: 'rejected',
+                              note: 'Facility unable to service slot.',
+                            }),
+                          `Rejected ${req.referenceCode}.`
+                        )
+                      }
+                      className="px-4 py-2 min-h-[44px] rounded-xl border border-red-300 text-red-700 text-xs font-medium"
+                    >
+                      Decline
+                    </button>
+                  </>
+                )}
+
+                {req.status === 'weight_recorded' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1 text-xs">
+                      <IndianRupee className="w-3.5 h-3.5 text-[#287A50]" aria-hidden="true" />
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceRupees}
+                        onChange={(e) =>
+                          setPriceInputs((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        aria-label={`Propose final price in INR for ${req.referenceCode}`}
+                        className="w-24 rounded-lg border border-[#242D28]/20 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const paise = Math.round(Number(priceRupees) * 100);
+                        if (!Number.isFinite(paise) || paise < 0) return;
+                        void runAction(
+                          () =>
+                            transitionPickupStatus({
+                              requestId: req.id,
+                              toStatus: 'final_price_proposed',
+                              proposedPricePaise: paise,
+                              note: `Partner proposed final price ${formatInrFromPaise(paise)}.`,
+                            }),
+                          `Proposed ${formatInrFromPaise(paise)} for ${req.referenceCode}.`
+                        );
+                      }}
+                      className="px-4 py-2 min-h-[44px] rounded-xl bg-[#287A50] text-white text-xs font-medium"
+                    >
+                      Propose Final Price
+                    </button>
+                  </div>
+                )}
+
+                {req.paymentDirection !== 'none' &&
+                  req.paymentStatus !== 'manually_reconciled' &&
+                  !['cancelled', 'rejected'].includes(req.status) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={reconRef}
+                        onChange={(e) =>
+                          setReconRefInputs((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        placeholder="UTR / Cash Voucher Ref"
+                        className="rounded-lg border border-[#242D28]/20 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              updatePickupPayment({
+                                requestId: req.id,
+                                paymentStatus: 'manually_reconciled',
+                                externalPaymentRef: reconRef.trim() || 'CASH-RECONCILED',
+                                note: `Partner manually reconciled external payment (${reconRef.trim() || 'cash receipt'}).`,
+                              }),
+                            `Payment manually reconciled for ${req.referenceCode}.`
+                          )
+                        }
+                        className="px-3.5 py-2 min-h-[44px] rounded-xl border border-[#287A50] text-[#163D2B] text-xs font-medium hover:bg-[#CDE89A]/30"
+                      >
+                        Record Manual Reconciliation
+                      </button>
+                    </div>
+                  )}
+
+                {(req.status === 'material_handed_over' || req.status === 'processing_in_progress') && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={selectedOutcome}
+                      onChange={(e) =>
+                        setOutcomeInputs((prev) => ({
+                          ...prev,
+                          [req.id]: e.target.value as ProcessingOutcome,
+                        }))
+                      }
+                      className="rounded-lg border border-[#242D28]/20 px-2.5 py-2 text-xs bg-[#F7F6EF]"
+                    >
+                      <option value="recycled">Outcome: Recycled</option>
+                      <option value="repaired">Outcome: Repaired</option>
+                      <option value="donated">Outcome: Donated</option>
+                      <option value="reused">Outcome: Reused</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runAction(
+                          async () => {
+                            await transitionPickupStatus({
+                              requestId: req.id,
+                              toStatus: 'completed',
+                              outcome: selectedOutcome,
+                              note: `Partner verified circular outcome (${selectedOutcome}) and finalized collection.`,
+                            });
+                          },
+                          `${req.referenceCode} documented as ${selectedOutcome} and completed.`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-xs font-medium"
+                    >
+                      <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Complete & Log Outcome</span>
+                    </button>
+                  </div>
+                )}
+
+                <Link
+                  to={`/orders/${req.id}`}
+                  className="text-xs font-medium text-[#55615A] hover:text-[#163D2B] ml-auto"
+                >
+                  View Record →
+                </Link>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

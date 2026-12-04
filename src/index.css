@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #163D2B;
+  --color-forest-deep: #0F2B1E;
+  --color-emerald: #287A50;
+  --color-emerald-soft: #359462;
+  --color-lime-soft: #CDE89A;
+  --color-ivory: #F7F6EF;
+  --color-ivory-surface: #EFECE1;
+  --color-earth: #92785C;
+  --color-charcoal: #242D28;
+  --color-charcoal-muted: #55615A;
+
+  --font-display: "Fraunces", "Noto Sans Devanagari", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F7F6EF;
+    color: #242D28;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #287A50;
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle natural linen paper surface grain without heavy GPU filters */
+.bg-organic-paper {
+  background-color: #F7F6EF;
+  background-image: radial-gradient(rgba(22, 61, 43, 0.03) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
