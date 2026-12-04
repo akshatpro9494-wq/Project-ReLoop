@@ -62,10 +62,7 @@
       "@grpc/grpc-js": "1.14.7"
     },
     "workbox-build": {
-      "glob": {
-        ".": "13.0.7",
-        "minimatch": "11.0.10"
-      }
+      "glob": "15.0.0"
     }
   }
 }
