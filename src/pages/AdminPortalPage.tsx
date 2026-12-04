@@ -5,6 +5,8 @@ import { useReLoop } from '../context/ReLoopContext';
 import { calculateEnvironmentalMetrics } from '../lib/impact';
 
 export const AdminPortalPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const {
     effectiveRole,
     demoMode,
@@ -27,15 +29,15 @@ export const AdminPortalPage: React.FC = () => {
       <div className="max-w-3xl mx-auto px-4 py-16 space-y-4">
         <div className="p-8 rounded-2xl bg-white border border-[#242D28]/12 space-y-4">
           <h1 className="font-display text-2xl font-semibold text-[#163D2B]">
-            Administrator Console Restricted
+            {local("Administrator Console Restricted", "प्रशासन कार्यक्षेत्र तक सीमित पहुँच")}
           </h1>
           <p className="text-sm text-[#55615A] leading-relaxed">
             Production administrator privileges are provisioned strictly out-of-band via /admins/{'{uid}'} in Cloud Firestore (never via hardcoded personal emails or client self-promotion).
-            {demoMode &&
+            {__RELOOP_FIXTURES__ && demoMode &&
               ' In Public Demonstration Mode, you can preview the governance workflows using the role switcher below.'}
           </p>
           <div className="flex flex-wrap gap-3">
-            {demoMode && (
+            {__RELOOP_FIXTURES__ && demoMode && (
               <button
                 type="button"
                 onClick={() => setDemoPortalRole('admin')}
@@ -48,7 +50,7 @@ export const AdminPortalPage: React.FC = () => {
               to="/"
               className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#163D2B]"
             >
-              Return Home
+              {local("Return Home", "मुख्य पृष्ठ पर लौटें")}
             </Link>
           </div>
         </div>
@@ -66,7 +68,7 @@ export const AdminPortalPage: React.FC = () => {
             Governance & Moderation · Jabalpur Operations
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
-            Administrator Console
+            {local("Administrator Console", "प्रशासन कार्यक्षेत्र")}
           </h1>
           <p className="text-sm text-[#55615A]">
             Verify circular partners, moderate listings, resolve open disputes, and inspect immutable audit events.
@@ -87,7 +89,7 @@ export const AdminPortalPage: React.FC = () => {
       {/* Partner Verification Table */}
       <section className="rounded-2xl bg-white border border-[#242D28]/12 p-6 space-y-4">
         <h2 className="font-display text-xl font-semibold text-[#163D2B]">
-          Partner Directory Verification
+          {local("Partner Directory Verification", "भागीदारों का सत्यापन")}
         </h2>
         <div className="divide-y divide-[#242D28]/10">
           {partners.map((p) => (

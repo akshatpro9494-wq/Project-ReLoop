@@ -1,5 +1,5 @@
-import { getServerConfigStatus } from '../config';
-import { createRequestId } from '../security/rateLimit';
+import { getServerConfigStatus } from '../config.ts';
+import { createRequestId } from '../security/rateLimit.ts';
 
 export function buildHealthPayload() {
   const cfg = getServerConfigStatus();
@@ -11,9 +11,9 @@ export function buildHealthPayload() {
     readiness: {
       applicationAvailable: true,
       firebaseConfigured: cfg.firebaseConfigured,
-      authReady: cfg.firebaseConfigured,
+      authConfigured: cfg.firebaseConfigured,
       databaseConfigured: Boolean(cfg.firebaseConfigured && cfg.firestoreDatabaseId),
-      databasePersistenceVerified: false, // Verified client-side via getDocFromServer('test/connection')
+      databasePersistenceVerified: false,
       storageProvider: cfg.storageProvider,
       storageConfigured: cfg.storageProvider !== 'disabled',
       externalUpiConfigured: cfg.confirmedUpiConfigured,

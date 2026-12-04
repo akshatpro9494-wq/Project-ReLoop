@@ -120,7 +120,7 @@ export const InfoPage: React.FC<InfoPageProps> = ({ page }) => {
           </header>
           <div className="rounded-2xl bg-white border border-[#242D28]/12 p-6 space-y-4 text-sm text-[#55615A] leading-relaxed">
             <p>
-              ReLoop is a circular coordination platform. Public demonstration records are synthetic and must not be used for real monetary transfers.
+              ReLoop coordinates reuse and collection requests. Prices are indicative until the parties agree on the final amount.
             </p>
             <p>
               Card and net-banking payment gateways are intentionally disabled in this release. Do not submit card numbers, CVVs, banking passwords, or UPI PINs anywhere on this site.

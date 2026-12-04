@@ -6,7 +6,7 @@ import { formatInrFromPaise } from '../../lib/lifecycle';
 import { buildExternalUpiDeepLink } from '../../lib/payments';
 
 interface UpiQrCardProps {
-  requestId: string;
+  partnerId: string;
   referenceCode: string;
   amountPaise: number;
   recipientName: string;
@@ -15,6 +15,7 @@ interface UpiQrCardProps {
 }
 
 export const UpiQrCard: React.FC<UpiQrCardProps> = ({
+  partnerId,
   referenceCode,
   amountPaise,
   recipientName,
@@ -26,7 +27,7 @@ export const UpiQrCard: React.FC<UpiQrCardProps> = ({
   const [copied, setCopied] = useState(false);
 
   const upiResult = buildExternalUpiDeepLink({
-    externalUpiEnabled: operationalConfig.externalUpiEnabled,
+    externalUpiEnabled: operationalConfig.externalUpiEnabled && partnerId === operationalConfig.confirmedUpiPartnerId,
     confirmedVpa: operationalConfig.confirmedUpiVpa,
     recipientName: operationalConfig.confirmedUpiName || recipientName,
     amountPaise,

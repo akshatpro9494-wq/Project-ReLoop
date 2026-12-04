@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildHealthPayload } from '../server/handlers/health';
+import { buildHealthPayload } from '../server/handlers/health.ts';
 
 export default function handler(_req: IncomingMessage, res: ServerResponse) {
   const payload = buildHealthPayload();

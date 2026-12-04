@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, ShieldCheck, Trash2 } from 'lucide-react';
 import { useReLoop } from '../context/ReLoopContext';
 import { SafeImage } from '../components/SafeImage';
 import { formatInrFromPaise } from '../lib/lifecycle';
+import { listingImageTransitionName } from '../lib/motion';
 
 export const ListingDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -14,12 +15,17 @@ export const ListingDetailPage: React.FC = () => {
     toggleSavedListing,
     firebaseUser,
     demoMode,
+    editListing,
     updateListingAvailability,
     deleteListing,
   } = useReLoop();
 
   const listing = listings.find((l) => l.id === id);
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [edit, setEdit] = useState<{ title: string; description: string }>();
+  const [editError, setEditError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [selection, setSelection] = useState({ listingId: id, index: 0 });
+  const selectedIdx = selection.listingId === id ? selection.index : 0;
 
   if (!listing) {
     return (
@@ -30,6 +36,7 @@ export const ListingDetailPage: React.FC = () => {
         </p>
         <Link
           to="/marketplace"
+        viewTransition
           className="inline-flex px-5 py-2.5 rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium"
         >
           Back to Marketplace
@@ -39,6 +46,7 @@ export const ListingDetailPage: React.FC = () => {
   }
 
   const isSaved = savedListingIds.includes(listing.id);
+  const related = listings.filter((item) => item.id !== listing.id && item.status === 'active' && item.serviceCategory === listing.serviceCategory).slice(0, 3);
   const isOwner =
     (firebaseUser && listing.ownerUid === firebaseUser.uid) ||
     (demoMode && listing.ownerUid === 'demo-citizen-user');
@@ -47,6 +55,7 @@ export const ListingDetailPage: React.FC = () => {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
       <Link
         to="/marketplace"
+        viewTransition
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[#55615A] hover:text-[#163D2B]"
       >
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -56,7 +65,7 @@ export const ListingDetailPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Sticky Gallery Left */}
         <div className="lg:col-span-7 space-y-3">
-          <div className="rounded-2xl overflow-hidden border border-[#242D28]/12 bg-white">
+          <div className="rounded-2xl overflow-hidden border border-[#242D28]/12 bg-white" style={{ viewTransitionName: listingImageTransitionName(listing.id) }}>
             <SafeImage
               src={listing.imageUrls[selectedIdx] || listing.imageUrls[0]}
               alt={listing.title}
@@ -69,7 +78,8 @@ export const ListingDetailPage: React.FC = () => {
                 <button
                   key={url}
                   type="button"
-                  onClick={() => setSelectedIdx(idx)}
+                  onClick={() => setSelection({ listingId: id, index: idx })}
+                  aria-pressed={selectedIdx === idx}
                   className={`rounded-lg overflow-hidden border ${
                     selectedIdx === idx ? 'border-[#163D2B] ring-2 ring-[#287A50]' : 'border-[#242D28]/15'
                   }`}
@@ -88,7 +98,7 @@ export const ListingDetailPage: React.FC = () => {
               <span>{listing.serviceCategory}</span>
               <span aria-hidden="true"> · </span>
               <span>{listing.generalLocality}, Jabalpur</span>
-              {listing.isDemoData && (
+              {__RELOOP_FIXTURES__ && listing.isDemoData && (
                 <>
                   <span aria-hidden="true"> · </span>
                   <span className="text-[#92785C]">Synthetic Demo Listing</span>
@@ -152,6 +162,23 @@ export const ListingDetailPage: React.FC = () => {
           {isOwner && (
             <div className="pt-4 border-t border-[#242D28]/10 space-y-3">
               <p className="text-xs font-semibold text-[#163D2B]">Manage Your Listing</p>
+              {edit ? (
+                <form className="grid gap-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  setSaving(true);
+                  setEditError('');
+                  void editListing(listing.id, edit).then(() => setEdit(undefined))
+                    .catch(() => setEditError('Could not save your listing changes.'))
+                    .finally(() => setSaving(false));
+                }}>
+                  <label className="grid gap-1">Title<input className="rounded border p-2" required minLength={3} maxLength={120} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>
+                  <label className="grid gap-1">Description<textarea className="rounded border p-2" required minLength={10} maxLength={1500} value={edit.description} onChange={(event) => setEdit({ ...edit, description: event.target.value })} /></label>
+                  <div className="flex gap-2"><button className="action-primary" disabled={saving}>Save changes</button><button type="button" className="action-secondary" disabled={saving} onClick={() => setEdit(undefined)}>Cancel</button></div>
+                </form>
+              ) : (
+                <button type="button" className="action-secondary" onClick={() => setEdit({ title: listing.title, description: listing.description })}>Edit listing</button>
+              )}
+              {editError && <p role="alert" className="text-sm text-red-800">{editError}</p>}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -168,8 +195,12 @@ export const ListingDetailPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await deleteListing(listing.id);
-                    navigate('/marketplace');
+                    try {
+                      await deleteListing(listing.id);
+                      navigate('/marketplace');
+                    } catch {
+                      setEditError('Could not delete the listing. Please try again.');
+                    }
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
                 >
@@ -189,6 +220,16 @@ export const ListingDetailPage: React.FC = () => {
           </p>
         </div>
       </div>
+      {related.length > 0 && (
+        <section className="border-t border-[#242D28]/10 pt-5">
+          <h2 className="font-display text-2xl text-forest">Related listings</h2>
+          <ul className="divide-y divide-[#242D28]/10">
+            {related.map((item) => (
+              <li key={item.id}><Link to={`/listings/${item.id}`} className="text-link">{item.title}</Link></li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 };

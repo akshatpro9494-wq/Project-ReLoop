@@ -22,6 +22,8 @@ const LeafletMapCanvas: React.FC<LeafletMapCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const selectRef = useRef(onSelectCoordinates);
+  selectRef.current = onSelectCoordinates;
   const markerRef = useRef<L.Marker | null>(null);
 
   useEffect(() => {
@@ -33,10 +35,10 @@ const LeafletMapCanvas: React.FC<LeafletMapCanvasProps> = ({
     });
 
     const tileUrl =
-      import.meta.env.VITE_OSM_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+      import.meta.env.VITE_OSM_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
     L.tileLayer(tileUrl, {
-      attribution: '&copy; OpenStreetMap contributors',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       maxZoom: 19,
     }).addTo(map);
 
@@ -47,12 +49,12 @@ const LeafletMapCanvas: React.FC<LeafletMapCanvasProps> = ({
 
     marker.on('dragend', () => {
       const pos = marker.getLatLng();
-      onSelectCoordinates(Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6)));
+      selectRef.current(Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6)));
     });
 
     map.on('click', (ev: L.LeafletMouseEvent) => {
       marker.setLatLng(ev.latlng);
-      onSelectCoordinates(Number(ev.latlng.lat.toFixed(6)), Number(ev.latlng.lng.toFixed(6)));
+      selectRef.current(Number(ev.latlng.lat.toFixed(6)), Number(ev.latlng.lng.toFixed(6)));
     });
 
     mapRef.current = map;
@@ -68,16 +70,22 @@ const LeafletMapCanvas: React.FC<LeafletMapCanvasProps> = ({
   useEffect(() => {
     if (mapRef.current && markerRef.current) {
       markerRef.current.setLatLng([lat, lng]);
-      mapRef.current.setView([lat, lng], mapRef.current.getZoom(), { animate: true });
+      if (!mapRef.current.getBounds().contains([lat, lng])) mapRef.current.panTo([lat, lng], { animate: false });
     }
   }, [lat, lng]);
 
   return (
+    <div className="space-y-2">
     <div
       ref={containerRef}
       data-testid="reloop-leaflet-map"
       className="w-full h-64 rounded-xl border border-[#242D28]/15 overflow-hidden z-0"
     />
+    <button type="button" className="action-secondary" onClick={() => {
+      const center = mapRef.current?.getCenter();
+      if (center) selectRef.current(Number(center.lat.toFixed(6)), Number(center.lng.toFixed(6)));
+    }}>Use map center as pickup pin</button>
+    </div>
   );
 };
 

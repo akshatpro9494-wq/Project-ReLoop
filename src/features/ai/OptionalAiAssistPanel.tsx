@@ -21,13 +21,13 @@ export const OptionalAiAssistPanel: React.FC<OptionalAiAssistPanelProps> = ({
   description,
   onApplySuggestion,
 }) => {
-  const { operationalConfig } = useReLoop();
+  const { operationalConfig, firebaseUser } = useReLoop();
   const [consentChecked, setConsentChecked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiSuggestion | null>(null);
 
-  if (!operationalConfig.geminiConfigured) {
+  if (!operationalConfig.geminiConfigured || !firebaseUser) {
     return null;
   }
 
@@ -36,9 +36,10 @@ export const OptionalAiAssistPanel: React.FC<OptionalAiAssistPanelProps> = ({
     setLoading(true);
     setError(null);
     try {
+      const token = await firebaseUser.getIdToken();
       const res = await fetch('/api/ai/classify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           consentGranted: true,
           description: description.trim() || 'Household recyclable or reusable item',

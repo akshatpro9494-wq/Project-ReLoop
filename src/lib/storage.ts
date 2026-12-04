@@ -1,6 +1,6 @@
 import {
   deleteObject,
-  getDownloadURL,
+  getBlob,
   ref,
   uploadBytesResumable,
   type UploadTask,
@@ -41,6 +41,9 @@ export async function processAndStripImageExif(file: Blob): Promise<ProcessedIma
 
   const bitmap = await createImageBitmap(file);
   try {
+    if (bitmap.width * bitmap.height > 48_000_000) {
+      throw new Error('Image resolution exceeds 48 megapixels. Choose a smaller photo.');
+    }
     const maxEdge = 1600;
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const targetW = Math.max(1, Math.round(bitmap.width * scale));
@@ -109,7 +112,7 @@ export interface UploadController {
 }
 
 export function uploadPersistedImage(params: {
-  file: Blob;
+  processed: ProcessedImageResult;
   scope: 'listings' | 'collections';
   entityId: string;
   onProgress?: (percent: number) => void;
@@ -118,14 +121,15 @@ export function uploadPersistedImage(params: {
   let cancelled = false;
 
   const promise = (async () => {
-    const currentUser = auth.currentUser;
+    const currentUser = auth?.currentUser;
     if (!currentUser) {
       throw new Error(
         'Sign in with Google before uploading to persistent cloud object storage.'
       );
     }
 
-    const processed = await processAndStripImageExif(params.file);
+    if (!storage) throw new Error('Persistent image storage is not configured.');
+    const { processed } = params;
     if (cancelled) {
       throw new Error('Upload cancelled by user.');
     }
@@ -146,7 +150,7 @@ export function uploadPersistedImage(params: {
       },
     });
 
-    const downloadUrl = await new Promise<string>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       activeTask!.on(
         'state_changed',
         (snapshot) => {
@@ -173,21 +177,14 @@ export function uploadPersistedImage(params: {
             reject(new Error(error.message || 'Cloud storage upload failed.'));
           }
         },
-        async () => {
-          try {
-            const url = await getDownloadURL(activeTask!.snapshot.ref);
-            resolve(url);
-          } catch (err) {
-            reject(err);
-          }
-        }
+        () => resolve()
       );
     });
 
     return {
       id: objectId,
       storagePath,
-      downloadUrl,
+      downloadUrl: storagePath,
       mimeType: processed.mimeType,
       bytes: processed.bytes,
       persistedInCloud: true,
@@ -204,7 +201,14 @@ export function uploadPersistedImage(params: {
 }
 
 export async function deletePersistedImage(storagePath: string): Promise<void> {
-  if (!storagePath) return;
+  if (!storagePath || !storage) return;
   const storageRef = ref(storage, storagePath);
   await deleteObject(storageRef);
+}
+
+export async function readStoragePhoto(storagePath: string): Promise<Blob> {
+  if (!storage || !/^(listings|collections)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(jpg|webp)$/.test(storagePath)) {
+    throw new Error('This photo is unavailable.');
+  }
+  return getBlob(ref(storage, storagePath), MAX_UPLOADED_IMAGE_BYTES);
 }

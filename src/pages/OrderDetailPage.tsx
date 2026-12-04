@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { SafeImage } from '../components/SafeImage';
 import { useReLoop } from '../context/ReLoopContext';
 import { UpiQrCard } from '../features/payments/UpiQrCard';
-import { LIFECYCLE_MILESTONES, formatInrFromPaise } from '../lib/lifecycle';
+import { LIFECYCLE_MILESTONES, formatInrFromPaise, PICKUP_TIME_SLOTS, pickupDateInJabalpur } from '../lib/lifecycle';
 
 export const OrderDetailPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const { id } = useParams<{ id: string }>();
   const {
     pickupRequests,
@@ -13,11 +16,18 @@ export const OrderDetailPage: React.FC = () => {
     partners,
     transitionPickupStatus,
     updatePickupPayment,
+    reschedulePickup,
     createDispute,
     effectiveRole,
+    firebaseUser,
+    staffPartnerId,
+    authLoading,
   } = useReLoop();
 
   const order = pickupRequests.find((r) => r.id === id);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleWindow, setRescheduleWindow] = useState<string>(PICKUP_TIME_SLOTS[0]);
+  const [rescheduling, setRescheduling] = useState(false);
   const [txRefInput, setTxRefInput] = useState('');
   const [disputeReason, setDisputeReason] = useState<'weight_mismatch' | 'price_disagreement' | 'payment_unverified' | 'missed_pickup' | 'other'>('weight_mismatch');
   const [disputeText, setDisputeText] = useState('');
@@ -25,17 +35,55 @@ export const OrderDetailPage: React.FC = () => {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
 
+  const [photoSources, setPhotoSources] = useState<string[]>([]);
+  const [photoError, setPhotoError] = useState(false);
+  const photos = order?.photoUrls;
+  const canReadPhotos = Boolean(order && (
+    (__RELOOP_FIXTURES__ && order.isDemoData) || (firebaseUser && (
+      order.citizenUid === firebaseUser.uid || order.collectorUid === firebaseUser.uid ||
+      (effectiveRole === 'partner' && order.partnerId === staffPartnerId)
+    ))
+  ));
+  const isDemoPhoto = Boolean(order?.isDemoData);
+
+  useEffect(() => {
+    setPhotoSources([]);
+    setPhotoError(false);
+    if (!canReadPhotos || !photos?.length) return;
+    if (isDemoPhoto) {
+      setPhotoSources(photos.filter((source) => source.startsWith('blob:') || source.startsWith('/photos/')));
+      return;
+    }
+    let active = true;
+    const created: string[] = [];
+    void import('../lib/storage').then(async ({ readStoragePhoto }) => {
+      const results = await Promise.allSettled(photos.map(readStoragePhoto));
+      if (!active) return;
+      for (const result of results) {
+        if (result.status === 'fulfilled') created.push(URL.createObjectURL(result.value));
+      }
+      setPhotoSources(created);
+      setPhotoError(created.length !== photos.length);
+    }).catch(() => { if (active) setPhotoError(true); });
+    return () => {
+      active = false;
+      created.forEach((source) => URL.revokeObjectURL(source));
+    };
+  }, [canReadPhotos, isDemoPhoto, photos]);
+
+  if (authLoading && !order) return <p role="status" className="page-container py-10">Loading your collection…</p>;
+
   if (!order) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
         <h1 className="font-display text-2xl font-semibold text-[#163D2B]">
-          Collection record not found
+          {local("Collection record not found", "पिकअप का रिकॉर्ड नहीं मिला")}
         </h1>
         <Link
           to="/orders"
           className="inline-flex px-5 py-2.5 rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium"
         >
-          Back to Orders
+          {local("Back to Orders", "पिकअप अनुरोधों पर लौटें")}
         </Link>
       </div>
     );
@@ -68,7 +116,7 @@ export const OrderDetailPage: React.FC = () => {
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[#55615A] hover:text-[#163D2B]"
       >
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-        <span>Back to Orders</span>
+        <span>{local("Back to Orders", "पिकअप अनुरोधों पर लौटें")}</span>
       </Link>
 
       <div className="rounded-2xl bg-white border border-[#242D28]/12 p-6 sm:p-8 space-y-6">
@@ -80,7 +128,7 @@ export const OrderDetailPage: React.FC = () => {
               <span className="font-sans">{order.serviceCategory}</span>
               <span aria-hidden="true"> · </span>
               <span className="font-sans">{order.generalLocality}</span>
-              {order.isDemoData && (
+              {__RELOOP_FIXTURES__ && order.isDemoData && (
                 <>
                   <span aria-hidden="true"> · </span>
                   <span className="font-sans text-[#92785C]">Synthetic Demo Record</span>
@@ -96,13 +144,44 @@ export const OrderDetailPage: React.FC = () => {
           </div>
 
           <div className="text-right space-y-1">
-            <p className="text-xs text-[#55615A]">Current Verified Status</p>
+            <p className="text-xs text-[#55615A]">{local("Current Verified Status", "वर्तमान सत्यापित स्थिति")}</p>
             <p className="text-base font-semibold text-[#287A50]">
               {order.status.replace(/_/g, ' ')}
             </p>
             <p className="text-xs text-[#55615A]">Outcome: {order.outcome}</p>
           </div>
         </div>
+
+        {(photoSources.length > 0 || photoError) && (
+          <section className="space-y-3">
+            <h2 className="font-display text-xl text-forest">{local("Collection photos", "पिकअप की तस्वीरें")}</h2>
+            {photoError && <p role="status" className="text-sm text-charcoal-muted">Some photos could not be loaded.</p>}
+            <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {photoSources.map((source, index) => <li key={source}><SafeImage src={source} alt={`Collection photo ${index + 1}`} /></li>)}
+            </ul>
+          </section>
+        )}
+
+        {order.exclusiveSlot && firebaseUser?.uid === order.citizenUid &&
+          ['requested', 'awaiting_partner_acceptance', 'accepted', 'scheduled'].includes(order.status) && (
+          <details className="checkout-summary">
+            <summary>{local("Reschedule pickup", "पिकअप का समय बदलें")}</summary>
+            <form className="flex flex-wrap gap-3 items-end" onSubmit={(event) => {
+              event.preventDefault();
+              if (rescheduling) return;
+              setRescheduling(true);
+              void handleCitizenAction(
+                () => reschedulePickup(order.id, rescheduleDate, rescheduleWindow), 'Pickup rescheduled.'
+              ).finally(() => setRescheduling(false));
+            }}>
+              <label className="grid gap-1">New date<input type="date" min={pickupDateInJabalpur()} required value={rescheduleDate} onChange={(event) => setRescheduleDate(event.target.value)} /></label>
+              <label className="grid gap-1">Time<select value={rescheduleWindow} onChange={(event) => setRescheduleWindow(event.target.value)}>
+                {PICKUP_TIME_SLOTS.map((slot) => <option key={slot}>{slot}</option>)}
+              </select></label>
+              <button type="submit" className="action-primary" disabled={rescheduling}>{local("Update pickup time", "पिकअप का नया समय सहेजें")}</button>
+            </form>
+          </details>
+        )}
 
         {/* Visual Milestone Stepper */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
@@ -228,7 +307,7 @@ export const OrderDetailPage: React.FC = () => {
               onClick={() => setShowDispute((v) => !v)}
               className="px-4 py-2.5 min-h-[44px] rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#163D2B]"
             >
-              Report Problem / Dispute
+              {local("Report Problem / Dispute", "समस्या या विवाद दर्ज करें")}
             </button>
           )}
         </div>
@@ -237,23 +316,23 @@ export const OrderDetailPage: React.FC = () => {
         {order.paymentDirection === 'citizen_pays' && order.paymentMethod === 'upi' && (
           <div className="space-y-3">
             <UpiQrCard
-              requestId={order.id}
+              partnerId={order.partnerId}
               referenceCode={order.referenceCode}
-              amountPaise={order.finalPricePaise ?? order.indicativePricePaise}
+              amountPaise={order.finalPricePaise ?? 0}
               recipientName={partner?.name || 'ReLoop Partner'}
               isDemoOrder={order.isDemoData}
               onExternalInitiated={() =>
-                void updatePickupPayment({
+                void handleCitizenAction(() => updatePickupPayment({
                   requestId: order.id,
                   paymentStatus: 'initiated_externally',
                   note: 'Citizen opened external UPI initiation link.',
-                })
+                }), 'External payment app opened.')
               }
             />
           </div>
         )}
 
-        {order.paymentDirection !== 'none' &&
+        {Boolean(order.finalPricePaise) && order.paymentDirection !== 'none' &&
           order.paymentStatus !== 'manually_reconciled' &&
           order.status !== 'cancelled' && (
             <div className="p-4 rounded-xl bg-[#EFECE1] space-y-3">
@@ -286,7 +365,7 @@ export const OrderDetailPage: React.FC = () => {
                   }}
                   className="px-4 py-2 rounded-lg bg-[#163D2B] text-[#F7F6EF] text-sm font-medium"
                 >
-                  Submit Reference
+                  {local("Submit Reference", "संदर्भ जमा करें")}
                 </button>
               </div>
               <p className="text-xs text-[#55615A]">

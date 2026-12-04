@@ -1,31 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { deleteUser, onAuthStateChanged, type User } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  runTransaction,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  formatFirebaseAuthError,
-  handleFirestoreError,
-  OperationType,
-  signInWithGoogle,
-  signOutFirebase,
-  type AuthErrorDetail,
-} from '../lib/firebase';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
+import { formatFirebaseAuthError, handleFirestoreError, OperationType, type AuthErrorDetail } from '../lib/firebaseErrors';
 import {
   DEMO_EVENTS_BY_REQUEST,
   DEMO_LISTINGS,
@@ -57,6 +33,27 @@ import type {
   UserRole,
 } from '../types/domain';
 
+let firebase: typeof import('../lib/firebase');
+let firestore: typeof import('firebase/firestore');
+let authApi: typeof import('firebase/auth');
+
+let firebaseLoad: Promise<void> | undefined;
+function loadFirebase() {
+  firebaseLoad ??= Promise.all([
+    import('../lib/firebase'),
+    import('firebase/firestore'),
+    import('firebase/auth'),
+  ]).then(([services, data, identity]) => {
+    firebase = services;
+    firestore = data;
+    authApi = identity;
+  }).catch((error: unknown) => {
+    firebaseLoad = undefined;
+    throw error;
+  });
+  return firebaseLoad;
+}
+
 interface ReLoopContextValue {
   lang: Language;
   setLang: (next: Language) => void;
@@ -71,6 +68,7 @@ interface ReLoopContextValue {
   userProfile: UserProfile | null;
   privateProfile: PrivateUserProfile | null;
   effectiveRole: UserRole;
+  staffPartnerId: string | null;
   demoMode: boolean;
   demoPortalRole: UserRole;
   setDemoPortalRole: (role: UserRole) => void;
@@ -85,7 +83,8 @@ interface ReLoopContextValue {
   notifications: AppNotification[];
   disputes: Dispute[];
   auditLogs: AuditLog[];
-  createListing: (input: Omit<Listing, 'id' | 'ownerUid' | 'availability' | 'status' | 'isDemoData' | 'createdAt' | 'updatedAt'>) => Promise<Listing>;
+  createListing: (input: Omit<Listing, 'id' | 'ownerUid' | 'availability' | 'status' | 'isDemoData' | 'createdAt' | 'updatedAt'>, listingId: string) => Promise<Listing>;
+  editListing: (listingId: string, changes: Pick<Listing, 'title' | 'description'>) => Promise<void>;
   updateListingAvailability: (listingId: string, availability: Listing['availability']) => Promise<void>;
   deleteListing: (listingId: string) => Promise<void>;
   createPickupRequest: (input: {
@@ -127,6 +126,7 @@ interface ReLoopContextValue {
     slotDate?: string;
     slotWindow?: string;
   }) => Promise<void>;
+  reschedulePickup: (requestId: string, slotDate: string, slotWindow: string) => Promise<void>;
   updatePickupPayment: (params: {
     requestId: string;
     paymentStatus: PaymentStatus;
@@ -156,9 +156,10 @@ const DEFAULT_CONFIG: AppOperationalConfig = {
   mode: import.meta.env.VITE_APP_MODE === 'live' ? 'live' : 'demo',
   liveListingsEnabled: import.meta.env.VITE_ENABLE_LIVE_LISTINGS === 'true',
   liveCollectionsEnabled: import.meta.env.VITE_ENABLE_LIVE_COLLECTIONS === 'true',
-  externalUpiEnabled: import.meta.env.VITE_ENABLE_EXTERNAL_UPI === 'true',
+  externalUpiEnabled: false,
   confirmedUpiVpa: import.meta.env.VITE_CONFIRMED_UPI_VPA || '',
   confirmedUpiName: import.meta.env.VITE_CONFIRMED_UPI_NAME || '',
+  confirmedUpiPartnerId: import.meta.env.VITE_CONFIRMED_UPI_PARTNER_ID || '',
   storageProvider: (import.meta.env.VITE_STORAGE_PROVIDER as 'firebase' | 'supabase' | 'demo_local') || 'firebase',
   geminiConfigured: false,
   updatedAt: new Date().toISOString(),
@@ -182,6 +183,12 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
+  const languageRef = useRef(lang);
+  useEffect(() => {
+    languageRef.current = lang;
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   const setLang = useCallback((next: Language) => {
     setLangState(next);
     try {
@@ -196,16 +203,21 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [authError, setAuthError] = useState<AuthErrorDetail | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [privateProfile, setPrivateProfile] = useState<PrivateUserProfile | null>(null);
+  const [staffPartnerId, setStaffPartnerId] = useState<string | null>(null);
   const [authoritativeRole, setAuthoritativeRole] = useState<UserRole>('citizen');
-  const [demoPortalRole, setDemoPortalRole] = useState<UserRole>('citizen');
+  const [demoPortalRole, setFixtureRole] = useState<UserRole>('citizen');
+  const setDemoPortalRole = useCallback((role: UserRole) => {
+    if (__RELOOP_FIXTURES__) setFixtureRole(role);
+  }, []);
   const [operationalConfig, setOperationalConfig] = useState<AppOperationalConfig>(DEFAULT_CONFIG);
 
-  const [partners, setPartners] = useState<Partner[]>(DEMO_PARTNERS);
-  const [listings, setListings] = useState<Listing[]>(DEMO_LISTINGS);
-  const [pickupRequests, setPickupRequests] = useState<PickupRequest[]>(DEMO_PICKUP_REQUESTS);
-  const [eventsByRequest, setEventsByRequest] = useState<Record<string, PickupEvent[]>>(DEMO_EVENTS_BY_REQUEST);
+  const [partners, setPartners] = useState<Partner[]>(__RELOOP_FIXTURES__ ? DEMO_PARTNERS : []);
+  const [listings, setListings] = useState<Listing[]>(__RELOOP_FIXTURES__ ? DEMO_LISTINGS : []);
+  const [pickupRequests, setPickupRequests] = useState<PickupRequest[]>(__RELOOP_FIXTURES__ ? DEMO_PICKUP_REQUESTS : []);
+  const [eventsByRequest, setEventsByRequest] = useState<Record<string, PickupEvent[]>>(__RELOOP_FIXTURES__ ? DEMO_EVENTS_BY_REQUEST : {});
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [savedListingIds, setSavedListingIds] = useState<string[]>(() => {
+    if (!__RELOOP_FIXTURES__) return [];
     try {
       const raw = localStorage.getItem('reloop_saved_listings');
       return raw ? (JSON.parse(raw) as string[]) : ['demo-listing-brass-lamp'];
@@ -213,9 +225,9 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return [];
     }
   });
-  const [notifications, setNotifications] = useState<AppNotification[]>(DEMO_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>(__RELOOP_FIXTURES__ ? DEMO_NOTIFICATIONS : []);
   const [disputes, setDisputes] = useState<Dispute[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([
+  const demoAudit: AuditLog[] = __RELOOP_FIXTURES__ ? [
     {
       id: 'demo-audit-1',
       actorUid: 'demo-admin',
@@ -225,10 +237,11 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       summary: 'Initialized isolated Jabalpur demonstration catalog with synthetic partners and listings.',
       createdAt: '2026-12-01T08:00:00Z',
     },
-  ]);
+  ] : [];
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(demoAudit);
 
-  const demoMode = !firebaseUser;
-  const effectiveRole: UserRole = demoMode ? demoPortalRole : authoritativeRole;
+  const demoMode = __RELOOP_FIXTURES__ && !firebaseUser;
+  const effectiveRole: UserRole = __RELOOP_FIXTURES__ && demoMode ? demoPortalRole : authoritativeRole;
 
   // Fetch /api/health to detect server Gemini & operational readiness flags
   useEffect(() => {
@@ -240,6 +253,8 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setOperationalConfig((prev) => ({
           ...prev,
           geminiConfigured: Boolean(data.readiness.geminiConfigured),
+          liveListingsEnabled: Boolean(data.readiness.liveListingsEnabled),
+          liveCollectionsEnabled: Boolean(data.readiness.liveCollectionsEnabled),
           externalUpiEnabled: Boolean(data.readiness.externalUpiConfigured),
         }));
       })
@@ -251,22 +266,34 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
+  function normalizeRecord<T>(data: Record<string, unknown>): T {
+    const normalized = { ...data };
+    for (const field of ['createdAt', 'updatedAt']) {
+      const value = normalized[field];
+      if (value instanceof firestore.Timestamp) normalized[field] = value.toDate().toISOString();
+    }
+    return normalized as T;
+  }
+
   // Load live public listings & partners when signed in or keep isolated demo data when signed out
-  const syncUserFirestoreState = useCallback(async (user: User) => {
+  const syncUserFirestoreState = useCallback(async (user: User, isCurrent: () => boolean) => {
     const uid = user.uid;
     const nowIso = new Date().toISOString();
 
     // 1. Check authoritative role docs (/admins/{uid} & /staff/{uid})
     let resolvedRole: UserRole = 'citizen';
+    let assignedPartner: string | null = null;
     try {
-      const adminSnap = await getDoc(doc(db, 'admins', uid));
+      const adminSnap = await firestore.getDoc(firestore.doc(firebase.db, 'admins', uid));
       if (adminSnap.exists()) {
         resolvedRole = 'admin';
       } else {
-        const staffSnap = await getDoc(doc(db, 'staff', uid));
+        const staffSnap = await firestore.getDoc(firestore.doc(firebase.db, 'staff', uid));
         if (staffSnap.exists() && staffSnap.data()?.active === true) {
           const r = staffSnap.data()?.role;
-          if (r === 'collector' || r === 'partner' || r === 'admin') {
+          const partnerId = staffSnap.data().partnerId;
+          if ((r === 'collector' || r === 'partner') && typeof partnerId === 'string' && partnerId) {
+            assignedPartner = partnerId;
             resolvedRole = r;
           }
         }
@@ -274,34 +301,36 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       resolvedRole = 'citizen';
     }
+    if (!isCurrent()) return;
     setAuthoritativeRole(resolvedRole);
+    setStaffPartnerId(assignedPartner);
 
     // 2. Load or initialize /users/{uid}
-    const userRef = doc(db, 'users', uid);
+    const userRef = firestore.doc(firebase.db, 'users', uid);
     try {
-      const snap = await getDoc(userRef);
+      const snap = await firestore.getDoc(userRef);
       if (!snap.exists()) {
         const initialProfile: UserProfile = {
           uid,
           displayName: user.displayName || 'ReLoop Citizen',
           photoUrl: user.photoURL || undefined,
           role: 'citizen',
-          preferredLanguage: lang,
+          preferredLanguage: languageRef.current,
           totalCollectedKg: 0,
           totalRecycledKg: 0,
           completedCollections: 0,
           createdAt: nowIso,
           updatedAt: nowIso,
         };
-        await setDoc(userRef, {
+        await firestore.setDoc(userRef, {
           ...initialProfile,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+          createdAt: firestore.serverTimestamp(),
+          updatedAt: firestore.serverTimestamp(),
         });
-        setUserProfile(initialProfile);
+        if (isCurrent()) setUserProfile(initialProfile);
       } else {
         const data = snap.data() as Record<string, unknown>;
-        setUserProfile({
+        if (isCurrent()) setUserProfile({
           uid,
           displayName: String(data.displayName || user.displayName || 'ReLoop Citizen'),
           photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : undefined,
@@ -319,9 +348,9 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // 3. Load private profile (/users/{uid}/private/profile)
-    const privRef = doc(db, 'users', uid, 'private', 'profile');
+    const privRef = firestore.doc(firebase.db, 'users', uid, 'private', 'profile');
     try {
-      const privSnap = await getDoc(privRef);
+      const privSnap = await firestore.getDoc(privRef);
       if (!privSnap.exists()) {
         const initialPriv: PrivateUserProfile = {
           uid,
@@ -329,16 +358,16 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           preferredPayoutMethod: 'upi',
           updatedAt: nowIso,
         };
-        await setDoc(privRef, {
+        await firestore.setDoc(privRef, {
           uid,
           ...(user.email ? { email: user.email } : {}),
           preferredPayoutMethod: 'upi',
-          updatedAt: serverTimestamp(),
+          updatedAt: firestore.serverTimestamp(),
         });
-        setPrivateProfile(initialPriv);
+        if (isCurrent()) setPrivateProfile(initialPriv);
       } else {
         const d = privSnap.data() as Record<string, unknown>;
-        setPrivateProfile({
+        if (isCurrent()) setPrivateProfile({
           uid,
           email: typeof d.email === 'string' ? d.email : undefined,
           phone: typeof d.phone === 'string' ? d.phone : undefined,
@@ -356,73 +385,131 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // 4. Load saved addresses
     try {
-      const addrSnap = await getDocs(
-        query(collection(db, 'users', uid, 'savedAddresses'), limit(20))
+      const addrSnap = await firestore.getDocs(
+        firestore.query(firestore.collection(firebase.db, 'users', uid, 'savedAddresses'), firestore.limit(20))
       );
-      setSavedAddresses(addrSnap.docs.map((d) => d.data() as SavedAddress));
+      if (isCurrent()) setSavedAddresses(addrSnap.docs.map((d) => d.data() as SavedAddress));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, `users/${uid}/savedAddresses`);
     }
 
-    // 5. Load user's live pickupRequests + live listings + notifications
-    try {
-      const [reqSnap, listSnap, notifSnap] = await Promise.all([
-        getDocs(
-          query(
-            collection(db, 'pickupRequests'),
-            where('citizenUid', '==', uid),
-            orderBy('createdAt', 'desc'),
-            limit(30)
-          )
-        ),
-        getDocs(
-          query(
-            collection(db, 'listings'),
-            where('status', '==', 'active'),
-            limit(30)
-          )
-        ),
-        getDocs(
-          query(
-            collection(db, 'notifications'),
-            where('userId', '==', uid),
-            orderBy('createdAt', 'desc'),
-            limit(25)
-          )
-        ),
-      ]);
-      const liveRequests = reqSnap.docs.map((d) => d.data() as PickupRequest);
-      const liveListings = listSnap.docs.map((d) => d.data() as Listing);
-      const liveNotifs = notifSnap.docs.map((d) => d.data() as AppNotification);
-      setPickupRequests(liveRequests.length > 0 ? liveRequests : []);
-      setListings([...liveListings, ...DEMO_LISTINGS]);
-      setNotifications(liveNotifs);
-    } catch {
-      // If composite indexes are still provisioning, preserve empty live state cleanly
-      setPickupRequests([]);
-      setNotifications([]);
+    // Independent reads let an unavailable index or optional collection fail without hiding successful results.
+    const { collection, doc, getDoc, getDocs, limit, orderBy, query, where } = firestore;
+    const { db } = firebase;
+    const isAdmin = resolvedRole === 'admin';
+    const pickupFilters = isAdmin ? [] : assignedPartner
+      ? [where('partnerId', '==', assignedPartner)]
+      : [where('citizenUid', '==', uid)];
+    const requests = getDocs(query(collection(db, 'pickupRequests'), ...pickupFilters, orderBy('createdAt', 'desc'), limit(30)));
+    const directory = getDocs(query(collection(db, 'partners'), where('isDemoData', '==', false), ...(isAdmin ? [] : [where('verified', '==', true)]), limit(50)));
+    const catalog = getDocs(query(collection(db, 'listings'), where('isDemoData', '==', false), ...(isAdmin ? [] : [where('status', '==', 'active')]), limit(50)));
+    const saves = getDocs(query(collection(db, 'users', uid, 'savedListings'), limit(100)));
+    const inbox = getDocs(query(collection(db, 'notifications'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(25)));
+    const issues = getDocs(query(collection(db, 'disputes'), ...(isAdmin ? [] : [where('reporterUid', '==', uid)]), limit(30)));
+    const audit = isAdmin ? getDocs(query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(50))) : Promise.resolve(null);
+    const [requestResult, directoryResult, catalogResult, inboxResult, issueResult, auditResult, savesResult] =
+      await Promise.allSettled([requests, directory, catalog, inbox, issues, audit, saves]);
+    if (!isCurrent()) return;
+
+    if (directoryResult.status === 'fulfilled') setPartners(directoryResult.value.docs.map((snapshot) => {
+      const partner = normalizeRecord<Partner>(snapshot.data());
+      return { ...partner, indicativePricing: partner.indicativePricing ?? [] };
+    }).filter((partner) => !partner.isDemoData));
+    if (catalogResult.status === 'fulfilled') setListings(catalogResult.value.docs
+      .map((snapshot) => normalizeRecord<Listing>(snapshot.data())).filter((listing) => !listing.isDemoData));
+    if (savesResult.status === 'fulfilled') setSavedListingIds(savesResult.value.docs.map((snapshot) => snapshot.id));
+    if (inboxResult.status === 'fulfilled') setNotifications(inboxResult.value.docs.map((snapshot) => normalizeRecord<AppNotification>(snapshot.data())));
+    if (issueResult.status === 'fulfilled') setDisputes(issueResult.value.docs.map((snapshot) => normalizeRecord<Dispute>(snapshot.data())));
+    if (auditResult.status === 'fulfilled' && auditResult.value) setAuditLogs(auditResult.value.docs.map((snapshot) => normalizeRecord<AuditLog>(snapshot.data())));
+    if (requestResult.status === 'fulfilled') {
+      const live = requestResult.value.docs.map((snapshot) => normalizeRecord<PickupRequest>(snapshot.data())).filter((request) => !request.isDemoData);
+      setPickupRequests(live);
+      const details = await Promise.all(live.map(async (request) => {
+        const canReadLocation = isAdmin || request.citizenUid === uid || request.collectorUid === uid;
+        const [location, history] = await Promise.allSettled([
+          canReadLocation ? getDoc(doc(db, 'pickupRequests', request.id, 'privateLocation', 'details')) : Promise.resolve(null),
+          getDocs(query(collection(db, 'pickupRequests', request.id, 'events'), orderBy('createdAt', 'asc'), limit(50))),
+        ]);
+        const snapshot = location.status === 'fulfilled' ? location.value : null;
+        return {
+          request,
+          location: snapshot?.exists() ? normalizeRecord<PickupRequest['privateLocation']>(snapshot.data()) : undefined,
+          events: history.status === 'fulfilled' ? history.value.docs.map((entry) => normalizeRecord<PickupEvent>(entry.data())) : [],
+        };
+      }));
+      if (!isCurrent()) return;
+      setPickupRequests((current) => current.map((request) => {
+        const loaded = details.find((detail) => detail.request.id === request.id);
+        return loaded?.location ? { ...request, privateLocation: loaded.location } : request;
+      }));
+      setEventsByRequest((current) => ({ ...Object.fromEntries(details.map((detail) => [detail.request.id, detail.events])), ...current }));
     }
-  }, [lang]);
+  }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
+    if (!isFirebaseConfigured) {
+      setAuthLoading(false);
+      return;
+    }
+    let generation = 0;
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    function onUser(user: User | null) {
+      const attempt = ++generation;
+      const isCurrent = () => attempt === generation;
       setFirebaseUser(user);
-      if (user) {
-        void syncUserFirestoreState(user).finally(() => setAuthLoading(false));
-      } else {
-        setUserProfile(null);
-        setPrivateProfile(null);
-        setAuthoritativeRole('citizen');
-        setPartners(DEMO_PARTNERS);
-        setListings(DEMO_LISTINGS);
-        setPickupRequests(DEMO_PICKUP_REQUESTS);
-        setEventsByRequest(DEMO_EVENTS_BY_REQUEST);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setSavedAddresses([]);
-        setAuthLoading(false);
+      setUserProfile(null);
+      setPrivateProfile(null);
+      setAuthoritativeRole('citizen');
+      setStaffPartnerId(null);
+      setPartners(__RELOOP_FIXTURES__ && !user ? DEMO_PARTNERS : []);
+      setListings(__RELOOP_FIXTURES__ && !user ? DEMO_LISTINGS : []);
+      setPickupRequests(__RELOOP_FIXTURES__ && !user ? DEMO_PICKUP_REQUESTS : []);
+      setEventsByRequest(__RELOOP_FIXTURES__ && !user ? DEMO_EVENTS_BY_REQUEST : {});
+      setNotifications(__RELOOP_FIXTURES__ && !user ? DEMO_NOTIFICATIONS : []);
+      setSavedAddresses([]);
+      if (!__RELOOP_FIXTURES__) setSavedListingIds([]);
+      setDisputes([]);
+      setAuditLogs(user ? [] : demoAudit);
+      setAuthLoading(Boolean(user));
+      if (!user && !__RELOOP_FIXTURES__) {
+        const { collection, getDocs, limit, query, where } = firestore;
+        const { db } = firebase;
+        void Promise.allSettled([
+          getDocs(query(collection(db, 'partners'), where('verified', '==', true), where('isDemoData', '==', false), limit(50))),
+          getDocs(query(collection(db, 'listings'), where('status', '==', 'active'), where('isDemoData', '==', false), limit(50))),
+        ]).then(([directory, catalog]) => {
+          if (!isCurrent()) return;
+          if (directory.status === 'fulfilled') setPartners(directory.value.docs.map((snapshot) => {
+            const partner = normalizeRecord<Partner>(snapshot.data());
+            return { ...partner, indicativePricing: partner.indicativePricing ?? [] };
+          }));
+          if (catalog.status === 'fulfilled') setListings(catalog.value.docs.map((snapshot) => normalizeRecord<Listing>(snapshot.data())));
+        });
       }
+      if (user) {
+        void syncUserFirestoreState(user, isCurrent)
+          .catch((error: unknown) => {
+            if (isCurrent()) setAuthError({ code: 'profile/load-failed', message: String(error) });
+          })
+          .finally(() => {
+            if (isCurrent()) setAuthLoading(false);
+          });
+      }
+    }
+    void loadFirebase().then(() => {
+      const auth = firebase.auth;
+      if (!disposed && auth) unsubscribe = authApi.onAuthStateChanged(auth, onUser);
+    }).catch((error: unknown) => {
+      if (disposed) return;
+      setAuthError(formatFirebaseAuthError(error));
+      setAuthLoading(false);
     });
-    return () => unsub();
+    return () => {
+      disposed = true;
+      generation++;
+      unsubscribe?.();
+    };
   }, [syncUserFirestoreState]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
@@ -430,7 +517,9 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const signIn = useCallback(async () => {
     setAuthError(null);
     try {
-      await signInWithGoogle();
+      if (!isFirebaseConfigured) throw new Error('Google sign-in requires a configured Firebase project.');
+      await loadFirebase();
+      await firebase.signInWithGoogle();
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err));
       throw err;
@@ -438,47 +527,77 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const signOut = useCallback(async () => {
-    await signOutFirebase();
+    if (firebase) await firebase.signOutFirebase();
     await clearAllLocalDrafts();
-    setDemoPortalRole('citizen');
+    if (__RELOOP_FIXTURES__) setFixtureRole('citizen');
   }, []);
 
   const deleteAccount = useCallback(async () => {
     if (!firebaseUser) return;
     const uid = firebaseUser.uid;
     try {
-      const batch = writeBatch(db);
-      for (const addr of savedAddresses) {
-        batch.delete(doc(db, 'users', uid, 'savedAddresses', addr.id));
+      await firebase.reauthenticateAccount(firebaseUser);
+      const { db } = firebase;
+      for (const name of ['savedAddresses', 'savedListings']) {
+        const collection = firestore.collection(db, 'users', uid, name);
+        while (true) {
+          const page = await firestore.getDocsFromServer(firestore.query(collection, firestore.limit(200)));
+          if (page.empty) break;
+          const batch = firestore.writeBatch(db);
+          for (const entry of page.docs) batch.delete(entry.ref);
+          await batch.commit();
+        }
       }
-      batch.delete(doc(db, 'users', uid, 'private', 'profile'));
-      batch.delete(doc(db, 'users', uid));
+      const batch = firestore.writeBatch(db);
+      batch.delete(firestore.doc(db, 'users', uid, 'private', 'profile'));
+      batch.delete(firestore.doc(db, 'users', uid));
       await batch.commit();
       await clearAllLocalDrafts();
-      await deleteUser(firebaseUser);
+      await authApi.deleteUser(firebaseUser);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
     }
-  }, [firebaseUser, savedAddresses]);
+  }, [firebaseUser]);
+
+  function requireAccount(user: User | null) {
+    if (!__RELOOP_FIXTURES__ && (!user || !user.emailVerified || firebase.auth?.currentUser?.uid !== user.uid)) {
+      throw new Error('Sign in with a verified Google account to continue.');
+    }
+  }
 
   const toggleSavedListing = useCallback((listingId: string) => {
-    setSavedListingIds((prev) => {
-      const next = prev.includes(listingId)
-        ? prev.filter((id) => id !== listingId)
-        : [...prev, listingId];
-      try {
-        localStorage.setItem('reloop_saved_listings', JSON.stringify(next));
-      } catch {
-        // ignore storage errors
+    if (__RELOOP_FIXTURES__ && !firebaseUser) {
+      setSavedListingIds((previous) => {
+        const next = previous.includes(listingId)
+          ? previous.filter((id) => id !== listingId) : [...previous, listingId];
+        try { localStorage.setItem('reloop_saved_listings', JSON.stringify(next)); } catch { /* optional */ }
+        return next;
+      });
+      return;
+    }
+    if (!firebaseUser) return;
+    const uid = firebaseUser.uid;
+    const entry = firestore.doc(firebase.db, 'users', uid, 'savedListings', listingId);
+    void firestore.runTransaction(firebase.db, async (transaction) => {
+      if ((await transaction.get(entry)).exists()) {
+        transaction.delete(entry);
+        return false;
       }
-      return next;
-    });
-  }, []);
+      transaction.set(entry, { listingId, createdAt: firestore.serverTimestamp() });
+      return true;
+    }).then((saved) => {
+      if (firebase.auth?.currentUser?.uid !== uid) return;
+      setSavedListingIds((previous) => saved
+        ? [...new Set([...previous, listingId])]
+        : previous.filter((id) => id !== listingId));
+    }).catch(() => setAuthError({ code: 'saved-listings/write-failed', message: 'Could not update your saved listings.' }));
+  }, [firebaseUser]);
 
   const createListing = useCallback<ReLoopContextValue['createListing']>(
-    async (input) => {
+    async (input, listingId) => {
+      requireAccount(firebaseUser);
       const nowIso = new Date().toISOString();
-      const id = makeId(demoMode ? 'demo-lst' : 'lst');
+      const id = demoMode ? makeId('demo-lst') : listingId;
       const newListing: Listing = {
         ...input,
         id,
@@ -491,11 +610,12 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       if (!demoMode && firebaseUser) {
+        if (!operationalConfig.liveListingsEnabled) throw new Error('Live listing publication is disabled.');
         try {
-          await setDoc(doc(db, 'listings', id), {
+          await firestore.setDoc(firestore.doc(firebase.db, 'listings', id), {
             ...newListing,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+            createdAt: firestore.serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `listings/${id}`);
@@ -505,16 +625,31 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setListings((prev) => [newListing, ...prev]);
       return newListing;
     },
-    [demoMode, firebaseUser]
+    [demoMode, firebaseUser, operationalConfig.liveListingsEnabled]
   );
+
+  const editListing = useCallback<ReLoopContextValue['editListing']>(async (listingId, changes) => {
+    requireAccount(firebaseUser);
+    const next = { title: changes.title.trim(), description: changes.description.trim() };
+    if (next.title.length < 3 || next.title.length > 120 || next.description.length < 10 || next.description.length > 1500) {
+      throw new Error('Enter a title of 3–120 characters and a description of 10–1500 characters.');
+    }
+    if (firebaseUser) {
+      await firestore.updateDoc(firestore.doc(firebase.db, 'listings', listingId), {
+        ...next, updatedAt: firestore.serverTimestamp(),
+      });
+    }
+    setListings((current) => current.map((listing) => listing.id === listingId ? { ...listing, ...next } : listing));
+  }, [firebaseUser]);
 
   const updateListingAvailability = useCallback(
     async (listingId: string, availability: Listing['availability']) => {
+      requireAccount(firebaseUser);
       if (!demoMode && firebaseUser) {
         try {
-          await updateDoc(doc(db, 'listings', listingId), {
+          await firestore.updateDoc(firestore.doc(firebase.db, 'listings', listingId), {
             availability,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `listings/${listingId}`);
@@ -531,20 +666,26 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const deleteListing = useCallback(
     async (listingId: string) => {
+      requireAccount(firebaseUser);
       if (!demoMode && firebaseUser && !listingId.startsWith('demo-')) {
         try {
-          await deleteDoc(doc(db, 'listings', listingId));
+          await firestore.deleteDoc(firestore.doc(firebase.db, 'listings', listingId));
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `listings/${listingId}`);
         }
       }
+      const removed = listings.find((item) => item.id === listingId);
+      if (removed?.isDemoData) {
+        removed.imageUrls.filter((source) => source.startsWith('blob:')).forEach((source) => URL.revokeObjectURL(source));
+      }
       setListings((prev) => prev.filter((item) => item.id !== listingId));
     },
-    [demoMode, firebaseUser]
+    [demoMode, firebaseUser, listings]
   );
 
   const createPickupRequest = useCallback<ReLoopContextValue['createPickupRequest']>(
     async (input) => {
+      requireAccount(firebaseUser);
       // Idempotency guard against duplicate submissions
       const existing = pickupRequests.find((r) => r.idempotencyKey === input.idempotencyKey);
       if (existing) {
@@ -552,7 +693,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const nowIso = new Date().toISOString();
-      const id = makeId(demoMode ? 'demo-req' : 'req');
+      const id = demoMode ? makeId('demo-req') : `req_${input.idempotencyKey}`;
       const referenceCode = generateCollectionRefCode();
       const citizenUid = firebaseUser?.uid || 'demo-citizen-user';
 
@@ -578,6 +719,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         generalLocality: input.location.locality,
         photoUrls: input.photoUrls,
         idempotencyKey: input.idempotencyKey,
+        exclusiveSlot: !demoMode,
         revision: 1,
         isDemoData: demoMode,
         privateLocation: {
@@ -601,29 +743,51 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: nowIso,
       };
 
+      const notification: AppNotification = {
+        id: makeId('notif'), userId: citizenUid,
+        title: `Pickup registered (${referenceCode})`,
+        body: `${input.itemTitle} scheduled for ${input.slotDate} (${input.slotWindow}).`,
+        deepLink: `/orders/${id}`, read: false, createdAt: nowIso,
+      };
+
       if (!demoMode && firebaseUser) {
-        const reqRef = doc(db, 'pickupRequests', id);
-        const privLocRef = doc(db, 'pickupRequests', id, 'privateLocation', 'details');
-        const evRef = doc(db, 'pickupRequests', id, 'events', initialEvent.id);
+        if (!operationalConfig.liveCollectionsEnabled) throw new Error('Live pickup booking is disabled.');
+        const reqRef = firestore.doc(firebase.db, 'pickupRequests', id);
+        const privLocRef = firestore.doc(firebase.db, 'pickupRequests', id, 'privateLocation', 'details');
+        const evRef = firestore.doc(firebase.db, 'pickupRequests', id, 'events', initialEvent.id);
         try {
-          await runTransaction(db, async (tx) => {
+          const existingRequest = await firestore.runTransaction(firebase.db, async (tx) => {
+            const stored = await tx.get(reqRef);
+            if (stored.exists()) return normalizeRecord<PickupRequest>(stored.data());
             const { privateLocation: _omitPriv, ...publicPayload } = newRequest;
+            tx.set(firestore.doc(firebase.db, 'partners', input.partnerId, 'slots', `${input.slotDate}_${input.slotWindow}`), {
+              requestId: id,
+            });
             tx.set(reqRef, {
               ...publicPayload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
+              createdAt: firestore.serverTimestamp(),
+              updatedAt: firestore.serverTimestamp(),
             });
             tx.set(privLocRef, {
               requestId: id,
               citizenUid,
               ...input.location,
-              updatedAt: serverTimestamp(),
+              updatedAt: firestore.serverTimestamp(),
             });
             tx.set(evRef, {
               ...initialEvent,
-              createdAt: serverTimestamp(),
+              createdAt: firestore.serverTimestamp(),
             });
+            tx.set(firestore.doc(firebase.db, 'notifications', notification.id), {
+              ...notification,
+              createdAt: firestore.serverTimestamp(),
+            });
+            return null;
           });
+          if (existingRequest) {
+            setPickupRequests((previous) => previous.some((request) => request.id === id) ? previous : [existingRequest, ...previous]);
+            return existingRequest;
+          }
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `pickupRequests/${id}`);
         }
@@ -634,26 +798,16 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...prev,
         [id]: [initialEvent],
       }));
-      setNotifications((prev) => [
-        {
-          id: makeId('notif'),
-          userId: citizenUid,
-          title: `Pickup Registered (${referenceCode})`,
-          body: `${input.itemTitle} scheduled for ${input.slotDate} (${input.slotWindow}).`,
-          deepLink: `/orders/${id}`,
-          read: false,
-          createdAt: nowIso,
-        },
-        ...prev,
-      ]);
+      setNotifications((previous) => [notification, ...previous]);
 
       return newRequest;
     },
-    [demoMode, firebaseUser, pickupRequests]
+    [demoMode, firebaseUser, operationalConfig.liveCollectionsEnabled, pickupRequests]
   );
 
   const transitionPickupStatus = useCallback<ReLoopContextValue['transitionPickupStatus']>(
     async (params) => {
+      requireAccount(firebaseUser);
       const current = pickupRequests.find((r) => r.id === params.requestId);
       if (!current) throw new Error('Collection request not found.');
 
@@ -702,13 +856,17 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (!demoMode && firebaseUser && !current.isDemoData) {
         try {
-          const reqRef = doc(db, 'pickupRequests', current.id);
-          const evRef = doc(db, 'pickupRequests', current.id, 'events', ev.id);
-          await runTransaction(db, async (tx) => {
+          const reqRef = firestore.doc(firebase.db, 'pickupRequests', current.id);
+          const evRef = firestore.doc(firebase.db, 'pickupRequests', current.id, 'events', ev.id);
+          await firestore.runTransaction(firebase.db, async (tx) => {
+            if (current.exclusiveSlot && (updated.status === 'cancelled' || updated.status === 'rejected')) {
+              tx.delete(firestore.doc(firebase.db, 'partners', current.partnerId, 'slots', `${current.slotDate}_${current.slotWindow}`));
+            }
             tx.update(reqRef, {
               status: updated.status,
+              lastEventId: ev.id,
               revision: nextRevision,
-              updatedAt: serverTimestamp(),
+              updatedAt: firestore.serverTimestamp(),
               ...(updated.collectorUid ? { collectorUid: updated.collectorUid } : {}),
               ...(typeof updated.actualWeightKg === 'number'
                 ? { actualWeightKg: updated.actualWeightKg }
@@ -719,13 +877,13 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ...(typeof updated.finalPricePaise === 'number'
                 ? { finalPricePaise: updated.finalPricePaise }
                 : {}),
-              ...(updated.outcome ? { outcome: updated.outcome } : {}),
-              ...(updated.slotDate ? { slotDate: updated.slotDate } : {}),
-              ...(updated.slotWindow ? { slotWindow: updated.slotWindow } : {}),
+              ...(params.outcome ? { outcome: params.outcome } : {}),
+              ...(params.slotDate ? { slotDate: params.slotDate } : {}),
+              ...(params.slotWindow ? { slotWindow: params.slotWindow } : {}),
             });
             tx.set(evRef, {
               ...ev,
-              createdAt: serverTimestamp(),
+              createdAt: firestore.serverTimestamp(),
             });
           });
         } catch (err) {
@@ -742,8 +900,46 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [demoMode, effectiveRole, firebaseUser, pickupRequests]
   );
 
+  const reschedulePickup = useCallback<ReLoopContextValue['reschedulePickup']>(async (id, slotDate, slotWindow) => {
+    requireAccount(firebaseUser);
+    if (!firebaseUser || !operationalConfig.liveCollectionsEnabled) throw new Error('Rescheduling is currently unavailable.');
+    const { uid } = firebaseUser;
+    const { db } = firebase;
+    const order = firestore.doc(db, 'pickupRequests', id);
+    const eventId = makeId('ev');
+    const updated = await firestore.runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(order);
+      if (!snapshot.exists()) throw new Error('Collection request not found.');
+      const current = normalizeRecord<PickupRequest>(snapshot.data());
+      if (current.citizenUid !== uid || !current.exclusiveSlot ||
+        !['requested', 'awaiting_partner_acceptance', 'accepted', 'scheduled'].includes(current.status)) {
+        throw new Error('This pickup can no longer be rescheduled.');
+      }
+      if (slotDate === current.slotDate && slotWindow === current.slotWindow) return current;
+      const previousSlot = firestore.doc(db, 'partners', current.partnerId, 'slots', `${current.slotDate}_${current.slotWindow}`);
+      const replacement = firestore.doc(db, 'partners', current.partnerId, 'slots', `${slotDate}_${slotWindow}`);
+      transaction.set(replacement, { requestId: id });
+      transaction.delete(previousSlot);
+      transaction.update(order, { slotDate, slotWindow, revision: current.revision + 1, updatedAt: firestore.serverTimestamp() });
+      transaction.set(firestore.doc(db, 'pickupRequests', id, 'events', eventId), {
+        id: eventId, requestId: id, citizenUid: uid, actorUid: uid, actorRole: 'citizen',
+        fromStatus: current.status, toStatus: current.status, note: `Pickup rescheduled to ${slotDate} (${slotWindow}).`,
+        createdAt: firestore.serverTimestamp(),
+      });
+      return { ...current, slotDate, slotWindow, revision: current.revision + 1 };
+    });
+    if (firebase.auth?.currentUser?.uid !== uid) return;
+    setPickupRequests((previous) => previous.map((entry) => entry.id === id
+      ? { ...entry, slotDate: updated.slotDate, slotWindow: updated.slotWindow, revision: updated.revision } : entry));
+    const history = await firestore.getDocs(firestore.query(firestore.collection(db, 'pickupRequests', id, 'events'), firestore.orderBy('createdAt', 'desc'), firestore.limit(50))).catch(() => null);
+    if (history && firebase.auth?.currentUser?.uid === uid) {
+      setEventsByRequest((previous) => ({ ...previous, [id]: history.docs.map((entry) => normalizeRecord<PickupEvent>(entry.data())).reverse() }));
+    }
+  }, [firebaseUser, operationalConfig.liveCollectionsEnabled]);
+
   const updatePickupPayment = useCallback<ReLoopContextValue['updatePickupPayment']>(
     async ({ requestId, paymentStatus, externalPaymentRef, note }) => {
+      requireAccount(firebaseUser);
       const current = pickupRequests.find((r) => r.id === requestId);
       if (!current) throw new Error('Collection request not found.');
 
@@ -759,17 +955,46 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nowIso = new Date().toISOString();
       const nextRevision = current.revision + 1;
 
+      const actorUid = firebaseUser?.uid || `demo-${effectiveRole}-user`;
+      const event: PickupEvent | undefined = note ? {
+        id: makeId('ev'), requestId, citizenUid: current.citizenUid, actorUid, actorRole: effectiveRole,
+        fromStatus: current.status, toStatus: current.status, note, createdAt: nowIso,
+      } : undefined;
+
       if (!demoMode && firebaseUser && !current.isDemoData) {
-        try {
-          await updateDoc(doc(db, 'pickupRequests', requestId), {
+        const amount = current.finalPricePaise;
+        if (!Number.isSafeInteger(amount) || !amount || amount <= 0 || current.paymentDirection === 'none'
+          || !['upi', 'cash_on_pickup'].includes(current.paymentMethod)) {
+          throw new Error('An agreed amount and payment method are required.');
+        }
+        const { db } = firebase;
+        const order = firestore.doc(db, 'pickupRequests', requestId);
+        const record = firestore.doc(db, 'externalPaymentRecords', requestId);
+        await firestore.runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(order);
+          const existingPayment = await transaction.get(record);
+          if (!snapshot.exists() || snapshot.data().revision !== current.revision) {
+            throw new Error('The order has changed. Reload its details before updating the payment.');
+          }
+          transaction.update(order, {
             paymentStatus,
             ...(externalPaymentRef ? { externalPaymentRef } : {}),
             revision: nextRevision,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `pickupRequests/${requestId}`);
-        }
+          transaction.set(record, {
+            id: requestId, requestId, citizenUid: current.citizenUid, partnerId: current.partnerId,
+            direction: current.paymentDirection, method: current.paymentMethod, amountPaise: amount,
+            status: paymentStatus,
+            ...(existingPayment.exists() ? {} : { createdAt: firestore.serverTimestamp() }),
+            ...(externalPaymentRef ? { txRef: externalPaymentRef } : {}),
+            ...(paymentStatus === 'manually_reconciled' ? { reconciledByUid: actorUid } : {}),
+            updatedAt: firestore.serverTimestamp(),
+          }, { merge: true });
+          if (event) transaction.set(firestore.doc(db, 'pickupRequests', requestId, 'events', event.id), {
+            ...event, createdAt: firestore.serverTimestamp(),
+          });
+        });
       }
 
       setPickupRequests((prev) =>
@@ -786,25 +1011,8 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       );
 
-      if (note) {
-        const actorUid = firebaseUser?.uid || `demo-${effectiveRole}-user`;
-        setEventsByRequest((prev) => ({
-          ...prev,
-          [requestId]: [
-            ...(prev[requestId] || []),
-            {
-              id: makeId('ev'),
-              requestId,
-              citizenUid: current.citizenUid,
-              actorUid,
-              actorRole: effectiveRole,
-              fromStatus: current.status,
-              toStatus: current.status,
-              note,
-              createdAt: nowIso,
-            },
-          ],
-        }));
+      if (event) {
+        setEventsByRequest((previous) => ({ ...previous, [requestId]: [...(previous[requestId] || []), event] }));
       }
     },
     [demoMode, effectiveRole, firebaseUser, pickupRequests]
@@ -812,25 +1020,25 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const savePayoutProfile = useCallback<ReLoopContextValue['savePayoutProfile']>(
     async ({ upiId, accountHolderName, preferredPayoutMethod }) => {
+      requireAccount(firebaseUser);
       if (upiId && !isValidUpiId(upiId)) {
         throw new Error('Enter a valid UPI ID (e.g., name@bank).');
       }
       const cleanUpi = upiId.trim();
+      if (preferredPayoutMethod === 'upi' && !cleanUpi) throw new Error('Enter a UPI ID to select UPI payouts.');
       const masked = cleanUpi ? maskUpiId(cleanUpi) : undefined;
       const nowIso = new Date().toISOString();
       const uid = firebaseUser?.uid || 'demo-citizen-user';
 
       if (!demoMode && firebaseUser) {
         try {
-          await setDoc(
-            doc(db, 'users', uid, 'private', 'profile'),
+          await firestore.setDoc(
+            firestore.doc(firebase.db, 'users', uid, 'private', 'profile'),
             {
               uid,
-              upiId: cleanUpi,
-              maskedUpiId: masked,
-              accountHolderName: accountHolderName.trim(),
+              ...(cleanUpi ? { upiId: cleanUpi, maskedUpiId: masked, accountHolderName: accountHolderName.trim() } : {}),
               preferredPayoutMethod,
-              updatedAt: serverTimestamp(),
+              updatedAt: firestore.serverTimestamp(),
             },
             { merge: true }
           );
@@ -842,9 +1050,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPrivateProfile((prev) => ({
         ...(prev || { uid, updatedAt: nowIso }),
         uid,
-        upiId: cleanUpi,
-        maskedUpiId: masked,
-        accountHolderName: accountHolderName.trim(),
+        ...(cleanUpi ? { upiId: cleanUpi, maskedUpiId: masked, accountHolderName: accountHolderName.trim() } : {}),
         preferredPayoutMethod,
         updatedAt: nowIso,
       }));
@@ -853,18 +1059,22 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const removePayoutUpi = useCallback(async () => {
+      requireAccount(firebaseUser);
     const uid = firebaseUser?.uid || 'demo-citizen-user';
     const nowIso = new Date().toISOString();
     if (!demoMode && firebaseUser) {
       try {
-        await setDoc(
-          doc(db, 'users', uid, 'private', 'profile'),
+        await firestore.setDoc(
+          firestore.doc(firebase.db, 'users', uid, 'private', 'profile'),
           {
             uid,
             preferredPayoutMethod: 'cash_on_pickup',
-            updatedAt: serverTimestamp(),
+            upiId: firestore.deleteField(),
+            maskedUpiId: firestore.deleteField(),
+            accountHolderName: firestore.deleteField(),
+            updatedAt: firestore.serverTimestamp(),
           },
-          { merge: false }
+          { merge: true }
         );
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}/private/profile`);
@@ -882,6 +1092,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const saveAddress = useCallback<ReLoopContextValue['saveAddress']>(
     async (input) => {
+      requireAccount(firebaseUser);
       const uid = firebaseUser?.uid || 'demo-citizen-user';
       const id = makeId('addr');
       const nowIso = new Date().toISOString();
@@ -895,10 +1106,10 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (!demoMode && firebaseUser) {
         try {
-          await setDoc(doc(db, 'users', uid, 'savedAddresses', id), {
+          await firestore.setDoc(firestore.doc(firebase.db, 'users', uid, 'savedAddresses', id), {
             ...addr,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+            createdAt: firestore.serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `users/${uid}/savedAddresses/${id}`);
@@ -913,10 +1124,11 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const deleteAddress = useCallback(
     async (addressId: string) => {
+      requireAccount(firebaseUser);
       const uid = firebaseUser?.uid || 'demo-citizen-user';
       if (!demoMode && firebaseUser) {
         try {
-          await deleteDoc(doc(db, 'users', uid, 'savedAddresses', addressId));
+          await firestore.deleteDoc(firestore.doc(firebase.db, 'users', uid, 'savedAddresses', addressId));
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `users/${uid}/savedAddresses/${addressId}`);
         }
@@ -928,9 +1140,10 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const markNotificationRead = useCallback(
     async (notificationId: string) => {
+      requireAccount(firebaseUser);
       if (!demoMode && firebaseUser && !notificationId.startsWith('demo-')) {
         try {
-          await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+          await firestore.updateDoc(firestore.doc(firebase.db, 'notifications', notificationId), { read: true });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `notifications/${notificationId}`);
         }
@@ -944,6 +1157,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const createDispute = useCallback<ReLoopContextValue['createDispute']>(
     async (input) => {
+      requireAccount(firebaseUser);
       const id = makeId('disp');
       const nowIso = new Date().toISOString();
       const reporterUid = firebaseUser?.uid || `demo-${effectiveRole}-user`;
@@ -959,10 +1173,10 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       if (!demoMode && firebaseUser) {
         try {
-          await setDoc(doc(db, 'disputes', id), {
+          await firestore.setDoc(firestore.doc(firebase.db, 'disputes', id), {
             ...dispute,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+            createdAt: firestore.serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `disputes/${id}`);
@@ -975,16 +1189,17 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const resolveDispute = useCallback<ReLoopContextValue['resolveDispute']>(
     async (disputeId, resolutionNote, status) => {
+      requireAccount(firebaseUser);
       if (effectiveRole !== 'admin') {
         throw new Error('Only administrators can resolve disputes.');
       }
       const nowIso = new Date().toISOString();
       if (!demoMode && firebaseUser) {
         try {
-          await updateDoc(doc(db, 'disputes', disputeId), {
+          await firestore.updateDoc(firestore.doc(firebase.db, 'disputes', disputeId), {
             status,
             resolutionNote,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `disputes/${disputeId}`);
@@ -1013,15 +1228,16 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const verifyPartnerAdmin = useCallback<ReLoopContextValue['verifyPartnerAdmin']>(
     async (partnerId, verified) => {
+      requireAccount(firebaseUser);
       if (effectiveRole !== 'admin') {
         throw new Error('Only administrators can verify or suspend partners.');
       }
       const nowIso = new Date().toISOString();
       if (!demoMode && firebaseUser && !partnerId.startsWith('demo-')) {
         try {
-          await updateDoc(doc(db, 'partners', partnerId), {
+          await firestore.updateDoc(firestore.doc(firebase.db, 'partners', partnerId), {
             verified,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `partners/${partnerId}`);
@@ -1048,15 +1264,16 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const moderateListingAdmin = useCallback<ReLoopContextValue['moderateListingAdmin']>(
     async (listingId, status) => {
+      requireAccount(firebaseUser);
       if (effectiveRole !== 'admin') {
         throw new Error('Only administrators can moderate listings.');
       }
       const nowIso = new Date().toISOString();
       if (!demoMode && firebaseUser && !listingId.startsWith('demo-')) {
         try {
-          await updateDoc(doc(db, 'listings', listingId), {
+          await firestore.updateDoc(firestore.doc(firebase.db, 'listings', listingId), {
             status,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `listings/${listingId}`);
@@ -1083,12 +1300,13 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updatePartnerConfig = useCallback<ReLoopContextValue['updatePartnerConfig']>(
     async (partnerId, patch) => {
+      requireAccount(firebaseUser);
       const nowIso = new Date().toISOString();
       if (!demoMode && firebaseUser && !partnerId.startsWith('demo-')) {
         try {
-          await updateDoc(doc(db, 'partners', partnerId), {
+          await firestore.updateDoc(firestore.doc(firebase.db, 'partners', partnerId), {
             ...patch,
-            updatedAt: serverTimestamp(),
+            updatedAt: firestore.serverTimestamp(),
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `partners/${partnerId}`);
@@ -1116,6 +1334,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       userProfile,
       privateProfile,
       effectiveRole,
+      staffPartnerId,
       demoMode,
       demoPortalRole,
       setDemoPortalRole,
@@ -1131,10 +1350,12 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       disputes,
       auditLogs,
       createListing,
+      editListing,
       updateListingAvailability,
       deleteListing,
       createPickupRequest,
       transitionPickupStatus,
+      reschedulePickup,
       updatePickupPayment,
       savePayoutProfile,
       removePayoutUpi,
@@ -1160,6 +1381,7 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       userProfile,
       privateProfile,
       effectiveRole,
+      staffPartnerId,
       demoMode,
       demoPortalRole,
       operationalConfig,
@@ -1174,10 +1396,12 @@ export const ReLoopProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       disputes,
       auditLogs,
       createListing,
+      editListing,
       updateListingAvailability,
       deleteListing,
       createPickupRequest,
       transitionPickupStatus,
+      reschedulePickup,
       updatePickupPayment,
       savePayoutProfile,
       removePayoutUpi,

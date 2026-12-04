@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleAiClassify } from '../../server/handlers/classify';
-import { checkSingleInstanceRateLimit, createRequestId } from '../../server/security/rateLimit';
+import { handleAiClassify } from '../../server/handlers/classify.ts';
+import { authorizeItemAssistant } from '../../server/security/aiAccess.ts';
+import { createRequestId } from '../../server/security/rateLimit.ts';
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   if ('body' in req && (req as IncomingMessage & { body?: unknown }).body !== undefined) {
@@ -30,11 +31,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || 'unknown';
-  const rate = checkSingleInstanceRateLimit(`ai:${ip}`, 20, 60_000);
-  if (!rate.allowed) {
-    res.statusCode = 429;
-    res.end(JSON.stringify({ ok: false, requestId: createRequestId(), message: 'Too many requests. Please wait a minute.' }));
+  const denied = await authorizeItemAssistant(req.headers.authorization);
+  if (denied) {
+    res.statusCode = denied.status;
+    res.end(JSON.stringify({ ok: false, requestId: createRequestId(), message: denied.message }));
     return;
   }
 

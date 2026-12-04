@@ -5,14 +5,17 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const fixtures = mode === 'fixture' && !process.env.VERCEL;
+  const outDir = fixtures ? 'dist-fixture' : 'dist';
   return {
+    define: { __RELOOP_FIXTURES__: JSON.stringify(fixtures) },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        includeAssets: ['apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
           name: 'ReLoop — Waste Less. Live Better.',
@@ -46,69 +49,42 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
+          globIgnores: ['**/vendor-firebase-*.js', '**/vendor-leaflet-*.js', '**/noto-sans-devanagari-*.woff2', '**/reuse-1200.webp', '**/reuse-860.webp'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/(assets|photos)\//.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
+                cacheName: 'reloop-public-assets-v3',
+                expiration: { maxEntries: 60, maxAgeSeconds: 30 * 24 * 60 * 60 },
+                cacheableResponse: { statuses: [200] },
               },
             },
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
-          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
+      ...(fixtures ? [{
+        name: 'copy-test-photos',
+        apply: 'build' as const,
+        writeBundle() {
+          fs.cpSync(path.resolve(import.meta.dirname, 'tests/fixtures/photos'),
+            path.resolve(import.meta.dirname, outDir, 'photos'), { recursive: true });
         },
-      },
+      }] : []),
     ],
     build: {
+      outDir,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
             if (id.includes('node_modules/firebase')) return 'vendor-firebase';
-            if (id.includes('node_modules/motion')) return 'vendor-motion';
             if (id.includes('node_modules/leaflet')) return 'vendor-leaflet';
             if (
               id.includes('node_modules/react') ||

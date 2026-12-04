@@ -1,20 +1,5 @@
 import type { AppNotification, Listing, Partner, PickupEvent, PickupRequest } from '../types/domain';
 
-export const JABALPUR_LOCALITIES = [
-  'Napier Town',
-  'Vijay Nagar',
-  'Civil Lines',
-  'Wright Town',
-  'Sadar',
-  'Madan Mahal',
-  'Garha',
-  'Adhartal',
-  'Gorakhpur',
-  'Gwarighat',
-] as const;
-
-export const JABALPUR_CENTER: [number, number] = [23.1815, 79.9864];
-
 export const DEMO_PARTNERS: Partner[] = [
   {
     id: 'demo-partner-narmada-recyclers',
@@ -37,7 +22,7 @@ export const DEMO_PARTNERS: Partner[] = [
     isDemoData: true,
     description:
       'Synthetic demonstration recovery facility illustrating segregated dry recyclable collection, digital weighing, and documented recycling handovers in central Jabalpur.',
-    imageUrl: '/src/assets/images/hero_reloop_circular_1796359847374.jpg',
+    imageUrl: '/photos/reuse-640.webp',
     createdAt: '2026-11-15T10:00:00Z',
     updatedAt: '2026-12-01T08:00:00Z',
   },
@@ -58,7 +43,7 @@ export const DEMO_PARTNERS: Partner[] = [
     isDemoData: true,
     description:
       'Synthetic demonstration workshop illustrating appliance diagnostics, brass-hardware restoration, and responsible e-waste isolation for unusable modules.',
-    imageUrl: '/src/assets/images/partner_workshop_craft_1796359849581.jpg',
+    imageUrl: '/photos/reuse-640.webp',
     createdAt: '2026-11-18T10:00:00Z',
     updatedAt: '2026-12-01T08:00:00Z',
   },
@@ -78,7 +63,7 @@ export const DEMO_PARTNERS: Partner[] = [
     isDemoData: true,
     description:
       'Synthetic demonstration NGO illustrating verified household goods donation intake, receipt confirmation, and local community redistribution.',
-    imageUrl: '/src/assets/images/listing_books_ceramics_1796359848805.jpg',
+    imageUrl: '/photos/demo-books.webp',
     createdAt: '2026-11-20T10:00:00Z',
     updatedAt: '2026-12-01T08:00:00Z',
   },
@@ -97,7 +82,7 @@ export const DEMO_LISTINGS: Listing[] = [
     quantity: 1,
     estimatedWeightKg: 2.4,
     indicativePricePaise: 0,
-    imageUrls: ['/src/assets/images/listing_brass_lamp_1796359847599.jpg'],
+    imageUrls: ['/photos/demo-lamp.webp'],
     generalLocality: 'Napier Town',
     availability: 'available',
     status: 'active',
@@ -117,7 +102,7 @@ export const DEMO_LISTINGS: Listing[] = [
     quantity: 1,
     estimatedWeightKg: 9.5,
     indicativePricePaise: 0,
-    imageUrls: ['/src/assets/images/listing_wooden_chair_1796359848171.jpg'],
+    imageUrls: ['/photos/demo-chair.webp'],
     generalLocality: 'Civil Lines',
     availability: 'available',
     status: 'active',
@@ -137,7 +122,7 @@ export const DEMO_LISTINGS: Listing[] = [
     quantity: 1,
     estimatedWeightKg: 1.6,
     indicativePricePaise: 0,
-    imageUrls: ['/src/assets/images/listing_laptop_refurb_1796359848383.jpg'],
+    imageUrls: ['/photos/demo-electronics.webp'],
     generalLocality: 'Vijay Nagar',
     availability: 'available',
     status: 'active',
@@ -157,7 +142,7 @@ export const DEMO_LISTINGS: Listing[] = [
     quantity: 9,
     estimatedWeightKg: 5.2,
     indicativePricePaise: 0,
-    imageUrls: ['/src/assets/images/listing_books_ceramics_1796359848805.jpg'],
+    imageUrls: ['/photos/demo-books.webp'],
     generalLocality: 'Wright Town',
     availability: 'available',
     status: 'active',
@@ -177,7 +162,7 @@ export const DEMO_LISTINGS: Listing[] = [
     quantity: 12,
     estimatedWeightKg: 14.0,
     indicativePricePaise: 32000,
-    imageUrls: ['/src/assets/images/hero_reloop_circular_1796359847374.jpg'],
+    imageUrls: ['/photos/reuse-640.webp'],
     generalLocality: 'Sadar',
     availability: 'available',
     status: 'active',
@@ -213,7 +198,7 @@ export const DEMO_PICKUP_REQUESTS: PickupRequest[] = [
     slotDate: '2026-11-28',
     slotWindow: '10:00 AM - 12:00 PM',
     generalLocality: 'Napier Town',
-    photoUrls: ['/src/assets/images/hero_reloop_circular_1796359847374.jpg'],
+    photoUrls: ['/photos/reuse-640.webp'],
     idempotencyKey: 'demo-idem-1001',
     revision: 8,
     isDemoData: true,
@@ -244,7 +229,7 @@ export const DEMO_PICKUP_REQUESTS: PickupRequest[] = [
     slotDate: '2026-12-04',
     slotWindow: '02:00 PM - 04:00 PM',
     generalLocality: 'Wright Town',
-    photoUrls: ['/src/assets/images/listing_brass_lamp_1796359847599.jpg'],
+    photoUrls: ['/photos/demo-lamp.webp'],
     idempotencyKey: 'demo-idem-1002',
     revision: 5,
     isDemoData: true,
@@ -271,7 +256,7 @@ export const DEMO_PICKUP_REQUESTS: PickupRequest[] = [
     slotDate: '2026-12-05',
     slotWindow: '10:00 AM - 12:00 PM',
     generalLocality: 'Civil Lines',
-    photoUrls: ['/src/assets/images/listing_books_ceramics_1796359848805.jpg'],
+    photoUrls: ['/photos/demo-books.webp'],
     idempotencyKey: 'demo-idem-1003',
     revision: 1,
     isDemoData: true,

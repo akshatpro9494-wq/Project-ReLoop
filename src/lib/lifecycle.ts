@@ -187,3 +187,18 @@ export const LIFECYCLE_MILESTONES: { status: CollectionStatus; labelEn: string; 
   { status: 'material_handed_over', labelEn: 'Material Handed Over', labelHi: 'सामग्री सुपुर्द' },
   { status: 'completed', labelEn: 'Outcome Documented', labelHi: 'परिणाम दर्ज' },
 ];
+
+export const PICKUP_TIME_SLOTS = [
+  '09:00 AM - 11:00 AM',
+  '11:00 AM - 01:00 PM',
+  '02:00 PM - 04:00 PM',
+  '04:00 PM - 06:00 PM',
+] as const;
+
+export function pickupDateInJabalpur(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}

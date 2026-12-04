@@ -1,7 +1,7 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin, Navigation, ShieldCheck } from 'lucide-react';
 import { useReLoop } from '../../context/ReLoopContext';
-import { JABALPUR_CENTER, JABALPUR_LOCALITIES } from '../../lib/demoData';
+import { JABALPUR_CENTER, JABALPUR_LOCALITIES } from '../../lib/jabalpur';
 import type { LocationSourceMode } from '../../types/domain';
 
 const LeafletMapCanvas = lazy(() => import('./LeafletMapCanvas'));
@@ -28,11 +28,23 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
   const { t, savedAddresses } = useReLoop();
   const [mode, setMode] = useState<LocationSourceMode>(value.sourceMode || 'manual');
   const [locating, setLocating] = useState(false);
+  const request = useRef(0);
+  const latest = useRef(value);
+  latest.current = value;
+  useEffect(() => () => { request.current++; }, []);
+
+  function switchMode(next: LocationSourceMode) {
+    request.current++;
+    setLocating(false);
+    setGeoError(null);
+    setMode(next);
+  }
+
   const [geoError, setGeoError] = useState<string | null>(null);
 
   const handleRequestGeolocation = () => {
-    setMode('geolocation');
-    setGeoError(null);
+    switchMode('geolocation');
+    const active = request.current;
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoError('Browser geolocation is unavailable. Enter your pickup address manually.');
@@ -42,9 +54,10 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (request.current !== active) return;
         setLocating(false);
         onChange({
-          ...value,
+          ...latest.current,
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
           accuracyMeters: Math.round(pos.coords.accuracy),
@@ -52,6 +65,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
         });
       },
       (err) => {
+        if (request.current !== active) return;
         setLocating(false);
         if (err.code === err.PERMISSION_DENIED) {
           setGeoError(
@@ -74,6 +88,8 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
         <button
           type="button"
           onClick={handleRequestGeolocation}
+          disabled={locating}
+          aria-pressed={mode === 'geolocation'}
           className={`flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors ${
             mode === 'geolocation'
               ? 'bg-[#163D2B] text-[#F7F6EF]'
@@ -87,11 +103,10 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
         <button
           type="button"
           onClick={() => {
-            setMode('map_pin');
+            switchMode('map_pin');
             onChange({
               ...value,
-              lat: value.lat ?? JABALPUR_CENTER[0],
-              lng: value.lng ?? JABALPUR_CENTER[1],
+              accuracyMeters: undefined,
               sourceMode: 'map_pin',
             });
           }}
@@ -108,8 +123,8 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({ value, onChange 
         <button
           type="button"
           onClick={() => {
-            setMode('manual');
-            onChange({ ...value, sourceMode: 'manual' });
+            switchMode('manual');
+            onChange({ ...value, lat: undefined, lng: undefined, accuracyMeters: undefined, sourceMode: 'manual' });
           }}
           className={`flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors ${
             mode === 'manual'

@@ -3,11 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, MapPin } from 'lucide-react';
 import { useReLoop } from '../context/ReLoopContext';
 import { SafeImage } from '../components/SafeImage';
-import { JABALPUR_LOCALITIES } from '../lib/demoData';
+import { JABALPUR_LOCALITIES } from '../lib/jabalpur';
 import { formatInrFromPaise } from '../lib/lifecycle';
 import type { ServiceCategory } from '../types/domain';
 
 export const PartnersPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const { id } = useParams<{ id?: string }>();
   const { partners } = useReLoop();
 
@@ -64,7 +66,7 @@ export const PartnersPage: React.FC = () => {
                 <span>{selectedPartner.organizationType.replace('_', ' ')}</span>
                 <span aria-hidden="true"> · </span>
                 <span>
-                  {selectedPartner.isDemoData
+                  {__RELOOP_FIXTURES__ && selectedPartner.isDemoData
                     ? 'Fictional Demonstration Record'
                     : selectedPartner.verified
                     ? 'Admin Verified Partner'
@@ -151,7 +153,7 @@ export const PartnersPage: React.FC = () => {
         </h1>
         <p className="text-sm text-[#55615A]">
           No real Jabalpur scrap dealers or NGOs are invented here. Sample entities shown below are
-          explicitly labeled synthetic demonstration partners until verified live partners onboard.
+          verified partners in the ReLoop directory.
         </p>
       </div>
 
@@ -203,7 +205,7 @@ export const PartnersPage: React.FC = () => {
               <div className="space-y-2">
                 <p className="text-xs text-[#55615A] flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#287A50]" aria-hidden="true" />
-                  <span>{partner.isDemoData ? 'Demo Partner' : 'Verified Partner'}</span>
+                  <span>{__RELOOP_FIXTURES__ && partner.isDemoData ? 'Demo Partner' : local("Verified Partner", "सत्यापित भागीदार")}</span>
                   <span aria-hidden="true">·</span>
                   <span>{partner.available ? 'Accepting Pickups' : 'Paused'}</span>
                 </p>

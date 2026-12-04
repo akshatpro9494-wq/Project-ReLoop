@@ -1,15 +1,18 @@
 import 'dotenv/config';
 import express from 'express';
+import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { buildHealthPayload } from './server/handlers/health';
-import { handleAiClassify } from './server/handlers/classify';
-import { checkSingleInstanceRateLimit, createRequestId } from './server/security/rateLimit';
+import { buildHealthPayload } from './server/handlers/health.ts';
+import { handleAiClassify } from './server/handlers/classify.ts';
+import { authorizeItemAssistant } from './server/security/aiAccess.ts';
+import { createRequestId } from './server/security/rateLimit.ts';
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use(compression());
   app.use(express.json({ limit: '6mb' }));
 
   // Security headers
@@ -27,14 +30,9 @@ async function startServer() {
 
   app.post('/api/ai/classify', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const ip = req.ip || 'local';
-    const rate = checkSingleInstanceRateLimit(`ai:${ip}`, 20, 60_000);
-    if (!rate.allowed) {
-      res.status(429).json({
-        ok: false,
-        requestId: createRequestId(),
-        message: 'Too many requests. Please wait a minute.',
-      });
+    const denied = await authorizeItemAssistant(req.get('authorization'));
+    if (denied) {
+      res.status(denied.status).json({ ok: false, requestId: createRequestId(), message: denied.message });
       return;
     }
     const result = await handleAiClassify(req.body);
@@ -49,7 +47,11 @@ async function startServer() {
     });
   });
 
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve(process.cwd(), 'dist'));
+  const distDir = path.resolve(process.cwd(), process.env.RELOOP_FIXTURE_SERVER === '1' ? 'dist-fixture' : 'dist');
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd && !fs.existsSync(path.join(distDir, 'index.html'))) {
+    throw new Error('Build ReLoop before starting the production server.');
+  }
 
   if (!isProd) {
     const vite = await createViteServer({
@@ -58,9 +60,12 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, { index: false }));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      if (path.extname(req.path)) {
+        res.sendStatus(404);
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
