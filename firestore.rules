@@ -46,6 +46,65 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
     }
 
+    // Orders reference a partner and optionally an assigned collector; staff membership
+    // is provisioned by an administrator. Private locations are separate child documents.
+    function assignedOrganization(partnerId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('partnerId', '') == partnerId;
+    }
+
+    function mayReadPickup(data) {
+      return isSignedIn() && (
+        data.citizenUid == request.auth.uid ||
+        isAdmin() ||
+        (isCollectorStaff() && data.get('collectorUid', '') == request.auth.uid) ||
+        ((isCollectorStaff() || isPartnerStaff()) && assignedOrganization(data.partnerId))
+      );
+    }
+
+    function validCollectionTransition(before, after, role) {
+      let transitions = {
+        'draft': { 'next': ['requested', 'cancelled'], 'roles': ['citizen', 'admin'] },
+        'requested': { 'next': ['awaiting_partner_acceptance', 'accepted', 'rejected', 'cancelled', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'awaiting_partner_acceptance': { 'next': ['accepted', 'rejected', 'cancelled', 'disputed'], 'roles': ['citizen', 'partner', 'collector', 'admin'] },
+        'accepted': { 'next': ['scheduled', 'collector_assigned', 'collector_en_route', 'cancelled', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'scheduled': { 'next': ['collector_assigned', 'collector_en_route', 'cancelled', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'collector_assigned': { 'next': ['collector_en_route', 'cancelled', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'collector_en_route': { 'next': ['collection_attempted', 'items_collected', 'disputed'], 'roles': ['collector', 'admin'] },
+        'collection_attempted': { 'next': ['items_collected', 'scheduled', 'disputed', 'cancelled'], 'roles': ['collector', 'citizen', 'admin'] },
+        'items_collected': { 'next': ['weight_recorded', 'material_handed_over', 'disputed'], 'roles': ['collector', 'partner', 'admin'] },
+        'weight_recorded': { 'next': ['final_price_proposed', 'material_handed_over', 'disputed'], 'roles': ['collector', 'partner', 'admin'] },
+        'final_price_proposed': { 'next': ['final_price_accepted', 'disputed'], 'roles': ['citizen', 'admin'] },
+        'final_price_accepted': { 'next': ['awaiting_external_payment', 'material_handed_over', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'awaiting_external_payment': { 'next': ['material_handed_over', 'processing_in_progress', 'disputed'], 'roles': ['citizen', 'collector', 'partner', 'admin'] },
+        'material_handed_over': { 'next': ['processing_in_progress', 'repaired', 'donated', 'reused', 'recycled', 'completed', 'disputed'], 'roles': ['partner', 'collector', 'admin'] },
+        'processing_in_progress': { 'next': ['repaired', 'donated', 'reused', 'recycled', 'completed', 'disputed'], 'roles': ['partner', 'admin'] },
+        'repaired': { 'next': ['completed', 'disputed'], 'roles': ['partner', 'admin'] },
+        'donated': { 'next': ['completed', 'disputed'], 'roles': ['partner', 'admin'] },
+        'reused': { 'next': ['completed', 'disputed'], 'roles': ['partner', 'admin'] },
+        'recycled': { 'next': ['completed', 'disputed'], 'roles': ['partner', 'admin'] },
+        'disputed': { 'next': ['scheduled', 'completed', 'cancelled', 'rejected'], 'roles': ['admin'] },
+        'completed': { 'next': [], 'roles': ['admin'] },
+        'cancelled': { 'next': [], 'roles': ['admin'] },
+        'rejected': { 'next': [], 'roles': ['admin'] }
+      };
+      return before == after || (role in transitions[before].roles && after in transitions[before].next);
+    }
+
+    function validPaymentTransition(before, after) {
+      let next = {
+        'not_applicable': [],
+        'method_selected': ['initiated_externally', 'reported_by_participant', 'manually_reconciled', 'cancelled_or_failed', 'disputed'],
+        'initiated_externally': ['reported_by_participant', 'awaiting_verification', 'manually_reconciled', 'cancelled_or_failed', 'disputed'],
+        'reported_by_participant': ['awaiting_verification', 'manually_reconciled', 'disputed', 'cancelled_or_failed'],
+        'awaiting_verification': ['manually_reconciled', 'disputed', 'cancelled_or_failed'],
+        'manually_reconciled': [],
+        'cancelled_or_failed': ['method_selected'],
+        'disputed': ['awaiting_verification', 'manually_reconciled', 'cancelled_or_failed']
+      };
+      return before == after || after in next[before];
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'preferredLanguage', 'createdAt', 'updatedAt'])
@@ -126,7 +185,7 @@ service cloud.firestore {
 
     function isValidPickupRequest(data) {
       return data.keys().hasAll(['id', 'referenceCode', 'citizenUid', 'partnerId', 'serviceCategory', 'materialCategory', 'itemTitle', 'indicativePricePaise', 'paymentDirection', 'paymentMethod', 'paymentStatus', 'status', 'outcome', 'slotDate', 'slotWindow', 'generalLocality', 'photoUrls', 'idempotencyKey', 'revision', 'isDemoData', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'referenceCode', 'citizenUid', 'collectorUid', 'partnerId', 'serviceCategory', 'materialCategory', 'itemTitle', 'itemDescription', 'estimatedWeightKg', 'actualWeightKg', 'indicativePricePaise', 'proposedPricePaise', 'finalPricePaise', 'paymentDirection', 'paymentMethod', 'paymentStatus', 'externalPaymentRef', 'status', 'outcome', 'slotDate', 'slotWindow', 'generalLocality', 'photoUrls', 'idempotencyKey', 'revision', 'isDemoData', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'referenceCode', 'citizenUid', 'collectorUid', 'partnerId', 'serviceCategory', 'materialCategory', 'itemTitle', 'itemDescription', 'condition', 'estimatedWeightKg', 'actualWeightKg', 'indicativePricePaise', 'proposedPricePaise', 'finalPricePaise', 'paymentDirection', 'paymentMethod', 'paymentStatus', 'externalPaymentRef', 'status', 'outcome', 'slotDate', 'slotWindow', 'generalLocality', 'photoUrls', 'idempotencyKey', 'revision', 'isDemoData', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32 && data.referenceCode.matches('^[A-Z0-9\\-]+$')
         && isValidId(data.citizenUid)
@@ -135,6 +194,7 @@ service cloud.firestore {
         && data.serviceCategory in ['recycle', 'e-waste', 'donate', 'repair', 'exchange', 'sell-scrap']
         && data.materialCategory is string && data.materialCategory.size() >= 2 && data.materialCategory.size() <= 60
         && data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 140
+        && (!('condition' in data) || data.condition in ['new', 'like_new', 'good', 'fair', 'for_parts', 'scrap'])
         && (!('itemDescription' in data) || (data.itemDescription is string && data.itemDescription.size() <= 1500))
         && (!('estimatedWeightKg' in data) || (data.estimatedWeightKg is number && data.estimatedWeightKg >= 0 && data.estimatedWeightKg <= 50000))
         && (!('actualWeightKg' in data) || (data.actualWeightKg is number && data.actualWeightKg >= 0 && data.actualWeightKg <= 50000))
@@ -341,7 +401,7 @@ service cloud.firestore {
       allow get: if isValidId(partnerId) && (
         existing().verified == true || existing().isDemoData == true || isOwner(existing().ownerUid) || isAdmin()
       );
-      allow list: if resource.data.verified == true || resource.data.isDemoData == true;
+      allow list: if isAdmin() || resource.data.verified == true || resource.data.isDemoData == true;
 
       allow create: if isValidId(partnerId)
         && isSignedIn()
@@ -383,6 +443,7 @@ service cloud.firestore {
         && incoming().id == listingId
         && incoming().ownerUid == request.auth.uid
         && incoming().status == 'active'
+        && incoming().isDemoData == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -407,31 +468,35 @@ service cloud.firestore {
 
     // Pickup Requests & Lifecycle State Machine
     match /pickupRequests/{requestId} {
-      allow get: if isValidId(requestId) && isSignedIn() && (
-        existing().citizenUid == request.auth.uid ||
-        existing().collectorUid == request.auth.uid ||
-        isCollectorStaff() ||
-        isPartnerStaff() ||
-        isAdmin()
-      );
-
-      allow list: if isSignedIn() && (
-        resource.data.citizenUid == request.auth.uid ||
-        resource.data.collectorUid == request.auth.uid
-      );
+      allow get: if isValidId(requestId) && isSignedIn() &&
+        (!exists(/databases/$(database)/documents/pickupRequests/$(requestId)) || mayReadPickup(existing()));
+      allow list: if mayReadPickup(resource.data);
 
       allow create: if isValidId(requestId)
         && isSignedIn()
         && isValidPickupRequest(incoming())
         && incoming().id == requestId
         && incoming().citizenUid == request.auth.uid
-        && incoming().status in ['draft', 'requested']
-        && incoming().paymentStatus in ['not_applicable', 'method_selected']
+        && incoming().isDemoData == false
+        && incoming().status == 'requested'
+        && !incoming().keys().hasAny(['collectorUid', 'actualWeightKg', 'proposedPricePaise', 'finalPricePaise', 'externalPaymentRef'])
+        && (
+          (incoming().serviceCategory == 'sell-scrap' && incoming().paymentDirection == 'partner_pays') ||
+          (incoming().serviceCategory == 'repair' && incoming().paymentDirection == 'citizen_pays') ||
+          (!(incoming().serviceCategory in ['sell-scrap', 'repair']) && incoming().paymentDirection == 'none')
+        )
+        && (
+          (incoming().paymentDirection == 'none' && incoming().paymentStatus == 'not_applicable' && incoming().paymentMethod == 'none') ||
+          (incoming().paymentDirection != 'none' && incoming().paymentStatus == 'method_selected' && incoming().paymentMethod in ['upi', 'cash_on_pickup'])
+        )
         && incoming().outcome == 'pending'
         && incoming().revision == 1
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/partners/$(incoming().partnerId));
+        && get(/databases/$(database)/documents/partners/$(incoming().partnerId)).data.verified == true
+        && get(/databases/$(database)/documents/partners/$(incoming().partnerId)).data.active == true
+        && get(/databases/$(database)/documents/partners/$(incoming().partnerId)).data.available == true
+        && incoming().serviceCategory in get(/databases/$(database)/documents/partners/$(incoming().partnerId)).data.categories;
 
       allow update: if isValidId(requestId)
         && isSignedIn()
@@ -442,6 +507,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().revision == existing().revision + 1
+        && incoming().partnerId == existing().partnerId
+        && incoming().paymentDirection == existing().paymentDirection
+        && incoming().isDemoData == existing().isDemoData
+        && validPaymentTransition(existing().paymentStatus, incoming().paymentStatus)
         && (
           isAdmin() ||
           (
@@ -449,23 +518,34 @@ service cloud.firestore {
               // Citizen action: cancel, reschedule, accept proposed price, or report external payment
               (
                 isOwner(existing().citizenUid)
-                && incoming().paymentStatus != 'manually_reconciled'
-                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'slotDate', 'slotWindow', 'finalPricePaise', 'paymentMethod', 'paymentStatus', 'externalPaymentRef', 'revision', 'updatedAt'])
-                && incoming().status in ['requested', 'cancelled', 'final_price_accepted', 'awaiting_external_payment', 'disputed']
+                && (incoming().paymentStatus == existing().paymentStatus || incoming().paymentStatus in ['initiated_externally', 'reported_by_participant', 'disputed'])
+                && validCollectionTransition(existing().status, incoming().status, 'citizen')
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'finalPricePaise', 'paymentStatus', 'externalPaymentRef', 'revision', 'updatedAt'])
+                && (incoming().status == existing().status || incoming().status in ['cancelled', 'final_price_accepted', 'awaiting_external_payment', 'disputed'])
+                && (incoming().get('finalPricePaise', null) == existing().get('finalPricePaise', null) ||
+                  (existing().status == 'final_price_proposed' && incoming().status == 'final_price_accepted' &&
+                    incoming().finalPricePaise == existing().proposedPricePaise))
               ) ||
               // Collector action: accept, en-route, collect, record weight, handover
               (
                 isCollectorStaff()
-                && (!('collectorUid' in existing()) || existing().collectorUid == request.auth.uid)
+                && (existing().get('collectorUid', '') == request.auth.uid ||
+                  (existing().get('collectorUid', '') == '' && assignedOrganization(existing().partnerId)))
                 && incoming().collectorUid == request.auth.uid
-                && incoming().paymentStatus != 'manually_reconciled'
+                && validCollectionTransition(existing().status, incoming().status, 'collector')
                 && incoming().status in ['accepted', 'scheduled', 'collector_assigned', 'collector_en_route', 'collection_attempted', 'items_collected', 'weight_recorded', 'material_handed_over', 'disputed']
                 && incoming().diff(existing()).affectedKeys().hasOnly(['collectorUid', 'status', 'actualWeightKg', 'revision', 'updatedAt'])
               ) ||
               // Partner action: accept/reject, propose final price, record processing outcome, reconcile external payment
               (
-                isPartnerStaff()
-                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proposedPricePaise', 'finalPricePaise', 'paymentStatus', 'outcome', 'revision', 'updatedAt'])
+                isPartnerStaff() && assignedOrganization(existing().partnerId)
+                && validCollectionTransition(existing().status, incoming().status, 'partner')
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['proposedPricePaise']) || incoming().status == 'final_price_proposed')
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['outcome']) ||
+                  incoming().status in ['repaired', 'donated', 'reused', 'recycled', 'completed'])
+                && (incoming().paymentStatus == existing().paymentStatus || incoming().paymentStatus != 'manually_reconciled' ||
+                  (existing().get('finalPricePaise', 0) > 0 && existing().paymentDirection != 'none'))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proposedPricePaise', 'paymentStatus', 'externalPaymentRef', 'outcome', 'revision', 'updatedAt'])
               )
             )
           )
@@ -477,7 +557,7 @@ service cloud.firestore {
       match /privateLocation/{docId} {
         allow get: if isValidId(requestId) && isValidId(docId) && isSignedIn() && (
           get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid ||
-          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.collectorUid == request.auth.uid ||
+          (isCollectorStaff() && get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.get('collectorUid', '') == request.auth.uid) ||
           isAdmin()
         );
         allow list: if false;
@@ -487,7 +567,8 @@ service cloud.firestore {
           && incoming().requestId == requestId
           && incoming().citizenUid == request.auth.uid
           && incoming().updatedAt == request.time
-          && get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid;
+          && docId == 'details'
+          && getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid;
         allow update: if isValidId(requestId) && isValidId(docId)
           && isSignedIn()
           && isValidPrivatePickupLocation(incoming())
@@ -500,24 +581,25 @@ service cloud.firestore {
 
       // Append-only chronological event trail
       match /events/{eventId} {
-        allow get: if isValidId(requestId) && isValidId(eventId) && isSignedIn() && (
-          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid == request.auth.uid ||
-          get(/databases/$(database)/documents/pickupRequests/$(requestId)).data.collectorUid == request.auth.uid ||
-          isCollectorStaff() ||
-          isPartnerStaff() ||
-          isAdmin()
-        );
-        allow list: if isSignedIn() && (
-          resource.data.citizenUid == request.auth.uid ||
-          resource.data.actorUid == request.auth.uid
-        );
+        allow read: if mayReadPickup(get(/databases/$(database)/documents/pickupRequests/$(requestId)).data);
         allow create: if isValidId(requestId) && isValidId(eventId)
           && isSignedIn()
           && isValidPickupEvent(incoming())
+          && incoming().id == eventId
           && incoming().requestId == requestId
           && incoming().actorUid == request.auth.uid
           && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/pickupRequests/$(requestId));
+          && getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.updatedAt == request.time
+          && incoming().citizenUid == getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.citizenUid
+          && incoming().toStatus == getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.status
+          && (
+            (incoming().actorRole == 'citizen' && isOwner(incoming().citizenUid)) ||
+            (incoming().actorRole == 'admin' && isAdmin()) ||
+            (incoming().actorRole == 'collector' && isCollectorStaff() &&
+              getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.collectorUid == request.auth.uid) ||
+            (incoming().actorRole == 'partner' && isPartnerStaff() &&
+              assignedOrganization(getAfter(/databases/$(database)/documents/pickupRequests/$(requestId)).data.partnerId))
+          );
         allow update, delete: if false;
       }
     }
@@ -546,7 +628,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (isPartnerStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txRef', 'reconciledByUid', 'updatedAt'])) ||
+          (isPartnerStaff() && assignedOrganization(existing().partnerId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txRef', 'reconciledByUid', 'updatedAt'])) ||
           (isOwner(existing().citizenUid) && incoming().status in ['initiated_externally', 'reported_by_participant', 'awaiting_verification', 'cancelled_or_failed'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'txRef', 'updatedAt']))
         );
 
@@ -575,7 +657,7 @@ service cloud.firestore {
     // Disputes
     match /disputes/{disputeId} {
       allow get: if isValidId(disputeId) && isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && resource.data.reporterUid == request.auth.uid;
+      allow list: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
       allow create: if isValidId(disputeId)
         && isSignedIn()
         && isValidDispute(incoming())
@@ -596,7 +678,7 @@ service cloud.firestore {
     // Immutable Audit Logs
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
-      allow list: if false;
+      allow list: if isAdmin() && request.query.limit <= 50;
       allow create: if isValidId(logId)
         && isAdmin()
         && isValidAuditLog(incoming())

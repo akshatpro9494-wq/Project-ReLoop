@@ -10,16 +10,28 @@ Circular resource recovery, repair, donation, and verified scrap logistics start
 - **Honest Payment & Lifecycle Accounting**: Separates indicative estimates from verified post-weighing prices, supports private citizen UPI payout preferences (`/settings/payouts`), and enforces manual reconciliation rather than fabricated payment confirmation.
 - **Bilingual UI & PWA**: Full English and Hindi (`हिन्दी`) switcher, Service Worker caching, and IndexedDB local draft persistence.
 
-## Local Development
+## Local development
+
+Use Node.js 24 and npm. The lockfile is committed and the local demo runs with no service credentials.
+
 ```bash
-bun install
+npm ci
 npm run dev
 ```
 
-## Verification Commands
+The app and `/api/health` use port 3000 by default. Copy `.env.example` to an ignored `.env` only when you need optional integrations. Demo listings, bookings, and attached previews stay in the current browser session. IndexedDB stores local form drafts.
+
+## Verification
+
 ```bash
 npm run lint
-npx eslint firestore.rules
+npm run lint:rules
 npm test
 npm run build
+npx playwright install chromium
+npm run test:browser
 ```
+
+Set `RELOOP_CHROMIUM_PATH` to use an installed Chromium binary. The browser suite starts Express in production mode against `dist`. To run that server interactively after building, use `NODE_ENV=production npm start`.
+
+See [deployment configuration](docs/DEPLOYMENT.md) and the [P2 implementation report](docs/P2_FINAL_IMPLEMENTATION_REPORT.md).

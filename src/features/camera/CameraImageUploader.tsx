@@ -6,13 +6,13 @@ import {
   RotateCcw,
   Trash2,
   Upload,
-  X,
+  ArrowLeft,
+  ArrowRight,
   AlertCircle,
 } from 'lucide-react';
+import { MediaDialog } from '../../components/MediaDialog';
 import { useReLoop } from '../../context/ReLoopContext';
 import {
-  ALLOWED_IMAGE_MIME_TYPES,
-  MAX_RAW_IMAGE_BYTES,
   deletePersistedImage,
   processAndStripImageExif,
   uploadPersistedImage,
@@ -24,7 +24,7 @@ export interface UploadedPhotoItem {
   previewUrl: string;
   storagePath?: string;
   downloadUrl: string;
-  status: 'uploading' | 'uploaded' | 'demo_local' | 'failed';
+  status: 'processing' | 'uploading' | 'uploaded' | 'demo_local' | 'failed';
   progress: number;
   error?: string;
   rawFile?: Blob;
@@ -59,10 +59,18 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
   const [capturedPreviewUrl, setCapturedPreviewUrl] = useState<string | null>(null);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [previewPhoto, setPreviewPhoto] = useState<string>();
+  const [cameraReady, setCameraReady] = useState(false);
+  const [photoError, setPhotoError] = useState<string>();
+  const requestGeneration = useRef(0);
+  const mounted = useRef(false);
+  const photoCount = useRef(photos.length);
+  photoCount.current = photos.length;
+  const capturedUrlRef = useRef<string | undefined>(undefined);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const controllersRef = useRef<Map<string, UploadController>>(new Map());
+  const controllersRef = useRef(new Map<string, { cancel: () => void }>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -79,15 +87,35 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
   }, []);
 
   useEffect(() => {
-    return () => {
+    mounted.current = true;
+    const controllers = controllersRef.current;
+    function stopWhenHidden() {
+      if (!document.hidden) return;
+      requestGeneration.current++;
       stopAllTracks();
-      controllersRef.current.forEach((ctrl) => ctrl.cancel());
-      controllersRef.current.clear();
+      setCameraReady(false);
+      setCameraOpen(false);
+      setCapturedBlob(null);
+      setCapturedPreviewUrl(null);
+      if (capturedUrlRef.current) URL.revokeObjectURL(capturedUrlRef.current);
+      capturedUrlRef.current = undefined;
+    }
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    return () => {
+      mounted.current = false;
+      requestGeneration.current++;
+      stopAllTracks();
+      if (capturedUrlRef.current) URL.revokeObjectURL(capturedUrlRef.current);
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      controllers.forEach((controller) => controller.cancel());
+      controllers.clear();
     };
   }, [stopAllTracks]);
 
   const startCameraStream = useCallback(
     async (overrideDeviceId?: string, overrideFacing?: 'environment' | 'user') => {
+      const generation = ++requestGeneration.current;
+      setCameraReady(false);
       setCameraError(null);
       stopAllTracks();
 
@@ -114,12 +142,17 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (generation !== requestGeneration.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
         }
         const allDevices = await navigator.mediaDevices.enumerateDevices();
+        if (generation !== requestGeneration.current) return;
         const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
         setDevices(videoInputs);
         const activeTrack = stream.getVideoTracks()[0];
@@ -128,6 +161,8 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
           setSelectedDeviceId(activeSettings.deviceId);
         }
       } catch (err) {
+        if (generation !== requestGeneration.current) return;
+        stopAllTracks();
         const name =
           typeof err === 'object' && err !== null && 'name' in err
             ? String((err as { name: unknown }).name)
@@ -159,6 +194,8 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
   };
 
   const closeCamera = useCallback(() => {
+    requestGeneration.current++;
+    setCameraReady(false);
     stopAllTracks();
     setCameraOpen(false);
     setCameraError(null);
@@ -166,10 +203,12 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
       URL.revokeObjectURL(capturedPreviewUrl);
       setCapturedPreviewUrl(null);
     }
+    capturedUrlRef.current = undefined;
     setCapturedBlob(null);
   }, [capturedPreviewUrl, stopAllTracks]);
 
   const handleCaptureFrame = async () => {
+    const generation = requestGeneration.current;
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return;
 
@@ -183,10 +222,12 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9)
     );
-    if (!blob) return;
+    if (!blob || generation !== requestGeneration.current) return;
+    requestGeneration.current++;
 
     stopAllTracks();
     const preview = URL.createObjectURL(blob);
+    capturedUrlRef.current = preview;
     setCapturedBlob(blob);
     setCapturedPreviewUrl(preview);
   };
@@ -200,133 +241,47 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
     void startCameraStream(selectedDeviceId || undefined, facingMode);
   };
 
-  const processAndAddFile = useCallback(
-    async (rawFile: Blob) => {
-      if (!ALLOWED_IMAGE_MIME_TYPES.has(rawFile.type)) {
-        const id = `err-${Date.now()}`;
-        onChange((prev) => [
-          ...prev,
-          {
-            id,
-            previewUrl: '',
-            downloadUrl: '',
-            status: 'failed',
-            progress: 0,
-            error: `Unsupported format "${rawFile.type || 'unknown'}". Use JPEG, PNG, or WebP.`,
-          },
-        ]);
+  const processAndAddFile = useCallback(async (rawFile: Blob) => {
+    if (!mounted.current || photoCount.current >= maxPhotos) return;
+    const id = crypto.randomUUID();
+    photoCount.current++;
+    onChange((current) => [...current, {
+      id, previewUrl: '', downloadUrl: '', status: 'processing', progress: 0, rawFile,
+    }]);
+    // The form owns the photo list across steps. A removed photo must not be resurrected.
+    const update = (patch: Partial<UploadedPhotoItem>) =>
+      onChange((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+    let cancelled = false;
+    let upload: UploadController | undefined;
+    controllersRef.current.set(id, { cancel: () => { cancelled = true; upload?.cancel(); } });
+    try {
+      const sanitized = await processAndStripImageExif(rawFile);
+      if (cancelled || !mounted.current) return;
+      const localUrl = URL.createObjectURL(sanitized.blob);
+      if (demoMode || !firebaseUser) {
+        update({ previewUrl: localUrl, downloadUrl: localUrl, status: 'demo_local', progress: 100 });
         return;
       }
-      if (rawFile.size > MAX_RAW_IMAGE_BYTES) {
-        const id = `err-${Date.now()}`;
-        onChange((prev) => [
-          ...prev,
-          {
-            id,
-            previewUrl: '',
-            downloadUrl: '',
-            status: 'failed',
-            progress: 0,
-            error: 'Image exceeds 10 MB limit.',
-          },
-        ]);
+      update({ previewUrl: localUrl, status: 'uploading', rawFile: sanitized.blob });
+      upload = uploadPersistedImage({
+        processed: sanitized,
+        scope,
+        entityId,
+        onProgress: (progress) => update({ progress }),
+      });
+      const result = await upload.promise;
+      if (cancelled || !mounted.current) {
+        await deletePersistedImage(result.storagePath);
         return;
       }
-
-      const itemId = `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-      try {
-        const sanitized = await processAndStripImageExif(rawFile);
-        const localUrl = URL.createObjectURL(sanitized.blob);
-
-        // In Public Demo Mode (unauthenticated), keep explicitly labeled session-local demo attachment
-        // and never falsely report a cloud object-storage upload.
-        if (demoMode || !firebaseUser) {
-          onChange((prev) => [
-            ...prev.slice(0, maxPhotos - 1),
-            {
-              id: itemId,
-              previewUrl: localUrl,
-              downloadUrl: localUrl,
-              status: 'demo_local',
-              progress: 100,
-              rawFile: sanitized.blob,
-            },
-          ]);
-          return;
-        }
-
-        // Live Authenticated Mode: genuine Firebase Storage persistent upload
-        onChange((prev) => [
-          ...prev.slice(0, maxPhotos - 1),
-          {
-            id: itemId,
-            previewUrl: localUrl,
-            downloadUrl: '',
-            status: 'uploading',
-            progress: 5,
-            rawFile: sanitized.blob,
-          },
-        ]);
-
-        const controller = uploadPersistedImage({
-          file: sanitized.blob,
-          scope,
-          entityId,
-          onProgress: (percent) => {
-            onChange((prev) =>
-              prev.map((p) => (p.id === itemId ? { ...p, progress: percent } : p))
-            );
-          },
-        });
-        controllersRef.current.set(itemId, controller);
-
-        try {
-          const uploaded = await controller.promise;
-          onChange((prev) =>
-            prev.map((p) =>
-              p.id === itemId
-                ? {
-                    ...p,
-                    storagePath: uploaded.storagePath,
-                    downloadUrl: uploaded.downloadUrl,
-                    status: 'uploaded',
-                    progress: 100,
-                  }
-                : p
-            )
-          );
-        } catch (uploadErr) {
-          onChange((prev) =>
-            prev.map((p) =>
-              p.id === itemId
-                ? {
-                    ...p,
-                    status: 'failed',
-                    error: uploadErr instanceof Error ? uploadErr.message : 'Upload failed.',
-                  }
-                : p
-            )
-          );
-        } finally {
-          controllersRef.current.delete(itemId);
-        }
-      } catch (err) {
-        onChange((prev) => [
-          ...prev,
-          {
-            id: itemId,
-            previewUrl: '',
-            downloadUrl: '',
-            status: 'failed',
-            progress: 0,
-            error: err instanceof Error ? err.message : 'Unable to process image.',
-          },
-        ]);
-      }
-    },
-    [demoMode, entityId, firebaseUser, maxPhotos, onChange, scope]
-  );
+      if (scope === 'listings') URL.revokeObjectURL(localUrl);
+      update({ storagePath: result.storagePath, downloadUrl: result.downloadUrl, previewUrl: scope === 'listings' ? result.downloadUrl : localUrl, status: 'uploaded', progress: 100 });
+    } catch (error) {
+      if (mounted.current && !cancelled) update({ status: 'failed', error: error instanceof Error ? error.message : 'Image processing failed.' });
+    } finally {
+      controllersRef.current.delete(id);
+    }
+  }, [demoMode, entityId, firebaseUser, maxPhotos, onChange, scope]);
 
   const confirmCapturedPhoto = async () => {
     if (!capturedBlob) return;
@@ -345,25 +300,26 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
   };
 
   const handleRemovePhoto = async (item: UploadedPhotoItem) => {
+    setPhotoError(undefined);
     controllersRef.current.get(item.id)?.cancel();
     controllersRef.current.delete(item.id);
-    if (item.previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(item.previewUrl);
-    }
     if (item.storagePath) {
       try {
         await deletePersistedImage(item.storagePath);
       } catch {
-        // Ignore remote deletion error if object wasn't written
+        setPhotoError('The image could not be deleted from storage. Try again.');
+        return;
       }
     }
+    if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+    photoCount.current = Math.max(0, photoCount.current - 1);
     onChange((prev) => prev.filter((p) => p.id !== item.id));
   };
 
   const handleRetryPhoto = async (item: UploadedPhotoItem) => {
     if (!item.rawFile) return;
     const file = item.rawFile;
-    onChange((prev) => prev.filter((p) => p.id !== item.id));
+    await handleRemovePhoto(item);
     await processAndAddFile(file);
   };
 
@@ -445,27 +401,7 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
 
       {/* Live Camera Modal */}
       {cameraOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Live camera capture"
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-xl bg-[#F7F6EF] rounded-2xl overflow-hidden border border-[#242D28]/20">
-            <div className="px-5 py-3.5 border-b border-[#242D28]/10 flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-[#163D2B]">
-                Live Camera Capture
-              </h3>
-              <button
-                type="button"
-                onClick={closeCamera}
-                aria-label={t.camera.closeCamera}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-[#242D28] hover:bg-[#EFECE1]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <MediaDialog title="Live camera capture" closeLabel={t.camera.closeCamera} onClose={closeCamera}>
             <div className="p-4 space-y-4">
               {cameraError ? (
                 <div className="p-5 rounded-xl bg-white border border-[#242D28]/15 space-y-3">
@@ -529,6 +465,7 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                   <div className="aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#163D2B] relative">
                     <video
                       ref={videoRef}
+                      onCanPlay={() => setCameraReady(true)}
                       playsInline
                       muted
                       autoPlay
@@ -572,13 +509,14 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                       </div>
                     ) : (
                       <span className="text-xs text-[#55615A]">
-                        Live preview active · Tracks stop immediately on close
+                        {cameraReady ? 'Live preview' : 'Waiting for camera…'}
                       </span>
                     )}
 
                     <button
                       type="button"
                       onClick={() => void handleCaptureFrame()}
+                      disabled={!cameraReady}
                       className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-lg bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
                     >
                       <Camera className="w-4 h-4" />
@@ -588,25 +526,28 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        </div>
+        </MediaDialog>
       )}
+      {previewPhoto && (
+        <MediaDialog title="Photo preview" closeLabel="Close preview" onClose={() => setPreviewPhoto(undefined)}>
+          <img src={previewPhoto} alt="Selected photo" className="w-full max-h-[72vh] object-contain bg-forest-deep" />
+        </MediaDialog>
+      )}
+      {photoError && <p role="alert" className="text-sm text-red-800">{photoError}</p>}
 
       {/* Uploaded / Preview Grid */}
       {photos.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {photos.map((item) => (
+          {photos.map((item, index) => (
             <div
               key={item.id}
               className="rounded-xl border border-[#242D28]/15 bg-white overflow-hidden flex flex-col"
             >
               <div className="aspect-[4/3] bg-[#EFECE1] relative">
                 {item.previewUrl ? (
-                  <img
-                    src={item.previewUrl}
-                    alt="Uploaded item"
-                    className="w-full h-full object-cover"
-                  />
+                  <button type="button" className="w-full h-full" aria-label={`Preview photo ${index + 1}`} onClick={() => setPreviewPhoto(item.previewUrl)}>
+                    <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
+                  </button>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center p-3 text-center text-xs text-[#55615A]">
                     Preview unavailable
@@ -615,18 +556,14 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
               </div>
 
               <div className="p-2.5 space-y-1.5 text-xs">
+                {item.status === 'processing' && <p role="status">Preparing photo…</p>}
                 {item.status === 'uploading' && (
                   <div className="space-y-1">
                     <div className="flex justify-between text-[#55615A] tabular-nums">
                       <span>Uploading...</span>
                       <span>{item.progress}%</span>
                     </div>
-                    <div className="h-1.5 bg-[#EFECE1] rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#287A50] transition-all"
-                        style={{ width: `${item.progress}%` }}
-                      />
-                    </div>
+                    <progress value={item.progress} max={100} aria-label={`Photo ${index + 1} upload`} className="w-full accent-emerald" />
                   </div>
                 )}
 
@@ -655,6 +592,17 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                   </div>
                 )}
 
+                <div className="flex flex-wrap items-center gap-1">
+                  {[-1, 1].map((offset) => (
+                    <button key={offset} type="button" className="market-icon" disabled={!photos[index + offset]} aria-label={`Move photo ${index + 1} ${offset < 0 ? 'earlier' : 'later'}`} onClick={() => onChange((current) => {
+                      const next = [...current];
+                      const from = next.findIndex((photo) => photo.id === item.id);
+                      const to = from + offset;
+                      if (from < 0 || !next[to]) return current;
+                      [next[from], next[to]] = [next[to], next[from]];
+                      return next;
+                    })}>{offset < 0 ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}</button>
+                  ))}
                 <button
                   type="button"
                   onClick={() => void handleRemovePhoto(item)}
@@ -662,8 +610,9 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                   className="inline-flex items-center gap-1 text-[#55615A] hover:text-red-700 pt-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Remove</span>
+                  <span>{item.status === 'uploading' ? 'Cancel upload' : 'Remove'}</span>
                 </button>
+                </div>
               </div>
             </div>
           ))}

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
 import { useReLoop } from '../context/ReLoopContext';
 import { CameraImageUploader, type UploadedPhotoItem } from '../features/camera/CameraImageUploader';
@@ -8,7 +8,7 @@ import { OptionalAiAssistPanel } from '../features/ai/OptionalAiAssistPanel';
 import { JABALPUR_LOCALITIES } from '../lib/demoData';
 import { deleteLocalDraft, getLocalDraft, saveLocalDraft } from '../lib/drafts';
 import { calculateIndicativePricePaise, formatInrFromPaise } from '../lib/lifecycle';
-import { pickupRequestInputSchema } from '../schemas/reloop';
+import { pickupRequestInputSchema, serviceCategorySchema } from '../schemas/reloop';
 import type { PaymentMethod, ServiceCategory } from '../types/domain';
 
 const PICKUP_DRAFT_ID = 'draft_pickup_booking';
@@ -22,15 +22,18 @@ const TIME_SLOTS = [
 export const PickupSchedulePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { partners, createPickupRequest, privateProfile, t, demoMode } = useReLoop();
+  const route = useLocation();
+  const { partners, createPickupRequest, privateProfile, t, demoMode, operationalConfig, authLoading } = useReLoop();
 
-  const initialCat = (searchParams.get('category') as ServiceCategory) || 'recycle';
+  const initialCat = serviceCategorySchema.safeParse(searchParams.get('category')).data ?? 'recycle';
   const initialPartnerId = searchParams.get('partnerId') || '';
   const initialTitle = searchParams.get('title') || '';
   const initialMaterial = searchParams.get('material') || 'Mixed Paper & Newspapers';
   const initialWeight = Number(searchParams.get('weight') || 5);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [photosOpened, setPhotosOpened] = useState(false);
+  const inFlight = useRef(false);
   const [serviceCategory, setServiceCategory] = useState<ServiceCategory>(initialCat);
   const [materialCategory, setMaterialCategory] = useState(initialMaterial);
   const [itemTitle, setItemTitle] = useState(initialTitle);
@@ -41,6 +44,16 @@ export const PickupSchedulePage: React.FC = () => {
   const [batterySafetyConfirmed, setBatterySafetyConfirmed] = useState(false);
 
   const [photos, setPhotos] = useState<UploadedPhotoItem[]>([]);
+  const photoRef = useRef(photos);
+  photoRef.current = photos;
+  const retainDemoPhotos = useRef(false);
+  useEffect(() => () => {
+    if (retainDemoPhotos.current) return;
+    for (const photo of photoRef.current) {
+      if (photo.previewUrl.startsWith('blob:')) URL.revokeObjectURL(photo.previewUrl);
+    }
+  }, []);
+
   const [entityId] = useState(() => `req_${Date.now()}`);
   const [idempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -62,7 +75,7 @@ export const PickupSchedulePage: React.FC = () => {
     const filtered = partners.filter(
       (p) => p.active && p.available && p.categories.includes(serviceCategory)
     );
-    return filtered.length > 0 ? filtered : partners;
+    return filtered;
   }, [partners, serviceCategory]);
 
   const [partnerId, setPartnerId] = useState<string>(
@@ -75,7 +88,7 @@ export const PickupSchedulePage: React.FC = () => {
     }
   }, [matchingPartners, partnerId]);
 
-  const selectedPartner = partners.find((p) => p.id === partnerId) || matchingPartners[0];
+  const selectedPartner = matchingPartners.find((p) => p.id === partnerId) || matchingPartners[0];
 
   const [slotDate, setSlotDate] = useState(() => {
     const d = new Date(Date.now() + 86400_000);
@@ -109,9 +122,9 @@ export const PickupSchedulePage: React.FC = () => {
   const indicativePricePaise = useMemo(() => {
     if (paymentDirection === 'none') return 0;
     const rate =
-      selectedPartner?.indicativePricing.find((r) =>
+      selectedPartner?.indicativePricing?.find((r) =>
         r.material.toLowerCase().includes(materialCategory.toLowerCase())
-      ) || selectedPartner?.indicativePricing[0];
+      ) || selectedPartner?.indicativePricing?.[0];
     if (!rate) return 0;
     if (rate.unit === 'unit') return rate.ratePaise;
     return calculateIndicativePricePaise(estimatedWeightKg, rate.ratePaise);
@@ -125,7 +138,12 @@ export const PickupSchedulePage: React.FC = () => {
     void getLocalDraft(PICKUP_DRAFT_ID).then((draft) => {
       if (!draft?.payload) return;
       const p = draft.payload;
-      if (!initialTitle && typeof p.itemTitle === 'string' && p.itemTitle) {
+      if (searchParams.size) return;
+      const category = serviceCategorySchema.safeParse(p.serviceCategory);
+      if (category.success) setServiceCategory(category.data);
+      if (typeof p.materialCategory === 'string') setMaterialCategory(p.materialCategory);
+      if (typeof p.estimatedWeightKg === 'number') setEstimatedWeightKg(p.estimatedWeightKg);
+      if (typeof p.itemTitle === 'string' && p.itemTitle) {
         setItemTitle(p.itemTitle);
         setDraftRestored(true);
       }
@@ -133,10 +151,10 @@ export const PickupSchedulePage: React.FC = () => {
         setItemDescription(p.itemDescription);
       }
     });
-  }, [initialTitle]);
+  }, [searchParams]);
 
   useEffect(() => {
-    if (!itemTitle && !itemDescription && !location.street) return;
+    if ((!itemTitle && !itemDescription) || submitting) return;
     const timer = setTimeout(() => {
       void saveLocalDraft({
         id: PICKUP_DRAFT_ID,
@@ -147,27 +165,27 @@ export const PickupSchedulePage: React.FC = () => {
           itemTitle,
           itemDescription,
           estimatedWeightKg,
-          street: location.street,
         },
         syncState: 'saved_locally',
         updatedAt: new Date().toISOString(),
-      });
+      }).catch(() => undefined);
     }, 500);
     return () => clearTimeout(timer);
-  }, [serviceCategory, materialCategory, itemTitle, itemDescription, estimatedWeightKg, location.street]);
+  }, [serviceCategory, materialCategory, itemTitle, itemDescription, estimatedWeightKg, submitting]);
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (step !== 4 || inFlight.current || authLoading) return;
     setError(null);
 
-    if (photos.some((p) => p.status === 'uploading')) {
-      setError('Wait for image uploads to finish before confirming.');
+    if (photos.some((p) => ['processing', 'uploading', 'failed'].includes(p.status))) {
+      setError('Wait for image uploads to finish or remove failed photos before confirming.');
       return;
     }
 
     const photoUrls = photos
       .filter((p) => p.status === 'uploaded' || p.status === 'demo_local')
-      .map((p) => p.downloadUrl);
+      .map((p) => p.storagePath ?? p.downloadUrl);
 
     const parsed = pickupRequestInputSchema.safeParse({
       serviceCategory,
@@ -203,14 +221,17 @@ export const PickupSchedulePage: React.FC = () => {
       return;
     }
 
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const created = await createPickupRequest(parsed.data);
+      retainDemoPhotos.current = created.isDemoData;
       await deleteLocalDraft(PICKUP_DRAFT_ID);
       navigate(`/orders/${created.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to register pickup request.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -245,7 +266,9 @@ export const PickupSchedulePage: React.FC = () => {
           <button
             key={item.num}
             type="button"
-            onClick={() => setStep(item.num)}
+            aria-current={step === item.num ? 'step' : undefined}
+            disabled={item.num > step || submitting}
+            onClick={() => { setError(null); setStep(item.num); }}
             className={`px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-medium text-left transition-colors ${
               step === item.num
                 ? 'bg-[#163D2B] text-[#F7F6EF]'
@@ -263,6 +286,7 @@ export const PickupSchedulePage: React.FC = () => {
         onSubmit={handleConfirmBooking}
         className="rounded-2xl bg-white border border-[#242D28]/12 p-6 sm:p-8 space-y-6"
       >
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {step === 1 && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -383,7 +407,19 @@ export const PickupSchedulePage: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => {
+                  if (itemTitle.trim().length < 2 || materialCategory.trim().length < 2) {
+                    setError('Enter an item title and material to continue.');
+                    return;
+                  }
+                  if (serviceCategory === 'e-waste' && !batterySafetyConfirmed) {
+                    setError('Confirm the e-waste safety instructions to continue.');
+                    return;
+                  }
+                  setError(null);
+                  setPhotosOpened(true);
+                  setStep(2);
+                }}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
               >
                 Continue to Photos
@@ -392,8 +428,8 @@ export const PickupSchedulePage: React.FC = () => {
           </div>
         )}
 
-        {step === 2 && (
-          <div className="space-y-5">
+        {photosOpened && (
+          <section hidden={step !== 2} className="space-y-5">
             <CameraImageUploader
               scope="collections"
               entityId={entityId}
@@ -416,7 +452,7 @@ export const PickupSchedulePage: React.FC = () => {
                 Continue to Location
               </button>
             </div>
-          </div>
+          </section>
         )}
 
         {step === 3 && (
@@ -432,7 +468,14 @@ export const PickupSchedulePage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setStep(4)}
+                onClick={() => {
+                  if (!location.street.trim()) {
+                    setError('Enter a street address to continue.');
+                    return;
+                  }
+                  setError(null);
+                  setStep(4);
+                }}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
               >
                 Continue to Partner & Payment
@@ -450,10 +493,12 @@ export const PickupSchedulePage: React.FC = () => {
                 </label>
                 <select
                   id="pk-partner"
+                  disabled={!selectedPartner}
                   value={selectedPartner?.id || ''}
                   onChange={(e) => setPartnerId(e.target.value)}
                   className="w-full rounded-lg border border-[#242D28]/20 bg-white px-3 py-2.5 text-sm"
                 >
+                  {!selectedPartner && <option>No available partner for this service</option>}
                   {matchingPartners.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -496,6 +541,15 @@ export const PickupSchedulePage: React.FC = () => {
               </div>
             </div>
 
+            <details open className="checkout-summary">
+              <summary>Pickup summary</summary>
+              <dl>
+                <div><dt>Item</dt><dd>{itemTitle}</dd></div>
+                <div><dt>Estimated weight</dt><dd>{estimatedWeightKg} kg</dd></div>
+                <div><dt>Pickup address</dt><dd>{location.street}, {location.locality}</dd></div>
+              </dl>
+            </details>
+
             {/* Indicative Value Summary */}
             <div className="p-4 rounded-xl bg-[#EFECE1] flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -528,6 +582,7 @@ export const PickupSchedulePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('upi')}
+                    aria-pressed={paymentMethod === 'upi'}
                     className={`p-3.5 rounded-xl border text-left transition-colors ${
                       paymentMethod === 'upi'
                         ? 'border-[#163D2B] bg-[#CDE89A]/25'
@@ -545,6 +600,7 @@ export const PickupSchedulePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash_on_pickup')}
+                    aria-pressed={paymentMethod === 'cash_on_pickup'}
                     className={`p-3.5 rounded-xl border text-left transition-colors ${
                       paymentMethod === 'cash_on_pickup'
                         ? 'border-[#163D2B] bg-[#CDE89A]/25'
@@ -565,11 +621,16 @@ export const PickupSchedulePage: React.FC = () => {
                   >
                     <p className="text-sm font-medium text-[#55615A] flex items-center gap-1.5">
                       <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Credit / Debit Card</span>
+                      <span>Credit card</span>
                     </p>
                     <p className="text-xs text-[#92785C] mt-0.5">
                       Gateway integration unavailable in this release
                     </p>
+                  </div>
+
+                  <div aria-disabled="true" className="p-3.5 rounded-xl border border-[#242D28]/10 bg-ivory-surface text-charcoal-muted">
+                    <p className="text-sm font-medium flex items-center gap-1.5"><Lock className="size-3.5" aria-hidden="true" /> Debit card</p>
+                    <p className="text-xs mt-1">Gateway unavailable</p>
                   </div>
 
                   <div
@@ -588,12 +649,6 @@ export const PickupSchedulePage: React.FC = () => {
               </div>
             )}
 
-            {error && (
-              <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                {error}
-              </div>
-            )}
-
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#242D28]/10">
               <button
                 type="button"
@@ -602,13 +657,16 @@ export const PickupSchedulePage: React.FC = () => {
               >
                 Back
               </button>
+              {demoMode && operationalConfig.liveCollectionsEnabled && (
+                <Link className="text-link" to="/login" state={{ returnTo: route.pathname + route.search }}>Sign in for a live pickup</Link>
+              )}
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || authLoading || !selectedPartner || (!demoMode && !operationalConfig.liveCollectionsEnabled)}
                 className="inline-flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50] disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>{submitting ? 'Registering Request...' : 'Confirm Pickup Booking'}</span>
+                <span>{submitting ? 'Registering request…' : demoMode ? 'Confirm demo pickup' : 'Confirm Pickup Booking'}</span>
               </button>
             </div>
           </div>

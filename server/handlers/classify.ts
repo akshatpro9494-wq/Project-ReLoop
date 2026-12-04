@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
-import { createRequestId } from '../security/rateLimit';
+import { createRequestId } from '../security/rateLimit.ts';
 
 const classifyInputSchema = z.object({
   consentGranted: z.literal(true),
@@ -80,7 +80,7 @@ export async function handleAiClassify(rawBody: unknown): Promise<ClassifyResult
     });
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
       contents: { parts },
       config: {
         responseMimeType: 'application/json',

@@ -1,15 +1,17 @@
 import 'dotenv/config';
 import express from 'express';
+import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { buildHealthPayload } from './server/handlers/health';
-import { handleAiClassify } from './server/handlers/classify';
-import { checkSingleInstanceRateLimit, createRequestId } from './server/security/rateLimit';
+import { buildHealthPayload } from './server/handlers/health.ts';
+import { handleAiClassify } from './server/handlers/classify.ts';
+import { checkSingleInstanceRateLimit, createRequestId } from './server/security/rateLimit.ts';
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use(compression());
   app.use(express.json({ limit: '6mb' }));
 
   // Security headers

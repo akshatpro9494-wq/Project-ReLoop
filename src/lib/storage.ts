@@ -1,6 +1,7 @@
 import {
   deleteObject,
   getDownloadURL,
+  getBlob,
   ref,
   uploadBytesResumable,
   type UploadTask,
@@ -41,6 +42,9 @@ export async function processAndStripImageExif(file: Blob): Promise<ProcessedIma
 
   const bitmap = await createImageBitmap(file);
   try {
+    if (bitmap.width * bitmap.height > 48_000_000) {
+      throw new Error('Image resolution exceeds 48 megapixels. Choose a smaller photo.');
+    }
     const maxEdge = 1600;
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const targetW = Math.max(1, Math.round(bitmap.width * scale));
@@ -109,7 +113,7 @@ export interface UploadController {
 }
 
 export function uploadPersistedImage(params: {
-  file: Blob;
+  processed: ProcessedImageResult;
   scope: 'listings' | 'collections';
   entityId: string;
   onProgress?: (percent: number) => void;
@@ -118,14 +122,15 @@ export function uploadPersistedImage(params: {
   let cancelled = false;
 
   const promise = (async () => {
-    const currentUser = auth.currentUser;
+    const currentUser = auth?.currentUser;
     if (!currentUser) {
       throw new Error(
         'Sign in with Google before uploading to persistent cloud object storage.'
       );
     }
 
-    const processed = await processAndStripImageExif(params.file);
+    if (!storage) throw new Error('Persistent image storage is not configured.');
+    const { processed } = params;
     if (cancelled) {
       throw new Error('Upload cancelled by user.');
     }
@@ -175,7 +180,7 @@ export function uploadPersistedImage(params: {
         },
         async () => {
           try {
-            const url = await getDownloadURL(activeTask!.snapshot.ref);
+            const url = params.scope === 'listings' ? await getDownloadURL(activeTask!.snapshot.ref) : storagePath;
             resolve(url);
           } catch (err) {
             reject(err);
@@ -204,7 +209,15 @@ export function uploadPersistedImage(params: {
 }
 
 export async function deletePersistedImage(storagePath: string): Promise<void> {
-  if (!storagePath) return;
+  if (!storagePath || !storage) return;
   const storageRef = ref(storage, storagePath);
   await deleteObject(storageRef);
+}
+
+export async function readPrivateCollectionPhoto(storagePath: string): Promise<Blob> {
+  const uid = auth?.currentUser?.uid;
+  if (!storage || !uid || !storagePath.startsWith(`collections/${uid}/`)) {
+    throw new Error('This collection photo is available only to its owner.');
+  }
+  return getBlob(ref(storage, storagePath), MAX_UPLOADED_IMAGE_BYTES);
 }

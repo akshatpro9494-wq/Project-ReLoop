@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bookmark, Bell, Leaf, Recycle, Scale, Wrench } from 'lucide-react';
+import { ArrowRight, Bookmark, Bell } from 'lucide-react';
 import { useReLoop } from '../context/ReLoopContext';
 import { calculateEnvironmentalMetrics } from '../lib/impact';
 import { formatInrFromPaise } from '../lib/lifecycle';
@@ -18,16 +18,31 @@ export const DashboardAndImpactPage: React.FC<DashboardAndImpactPageProps> = ({ 
     savedListingIds,
     notifications,
     effectiveRole,
+    firebaseUser,
   } = useReLoop();
 
-  const metrics = calculateEnvironmentalMetrics(pickupRequests);
+  const personalRequests = useMemo(
+    () => demoMode ? pickupRequests : pickupRequests.filter((request) => request.citizenUid === firebaseUser?.uid),
+    [demoMode, firebaseUser?.uid, pickupRequests]
+  );
+  const metrics = useMemo(() => calculateEnvironmentalMetrics(personalRequests), [personalRequests]);
+  const ledger = [
+    ['Collected material', `${metrics.totalCollectedKg} kg`],
+    ['Documented recycling', `${metrics.verifiedRecycledKg} kg`],
+    ['Completed collections', metrics.completedCollectionsCount],
+    ['Items donated', metrics.itemsDonatedCount],
+    ['Items repaired', metrics.itemsRepairedCount],
+    ['Items reused', metrics.itemsReusedCount],
+    ['Recorded scrap earnings', formatInrFromPaise(metrics.recordedScrapEarningsPaise)],
+  ];
+  if (metrics.estimatedCo2eSavedKg !== null) ledger.push(['Estimated CO₂e avoided', `${metrics.estimatedCo2eSavedKg} kg`]);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const maxBarKg = Math.max(
     1,
     ...metrics.materialBreakdown.map((m) => Math.max(m.collectedKg, m.recycledKg))
   );
 
-  const activeRequests = pickupRequests.filter(
+  const activeRequests = personalRequests.filter(
     (r) => !['completed', 'cancelled', 'rejected'].includes(r.status)
   );
 
@@ -66,53 +81,12 @@ export const DashboardAndImpactPage: React.FC<DashboardAndImpactPageProps> = ({ 
         </div>
       </header>
 
-      {/* Primary KPI Grid */}
-      <section aria-label="Environmental KPIs" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-white border border-[#242D28]/12 space-y-1">
-          <div className="flex items-center justify-between text-xs text-[#55615A]">
-            <span>Collected Weight</span>
-            <Scale className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
-          </div>
-          <p className="font-mono text-2xl font-semibold text-[#163D2B] tabular-nums">
-            {metrics.totalCollectedKg} kg
-          </p>
-          <p className="text-xs text-[#55615A]">Measured at pickup (awaiting or in processing)</p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white border border-[#242D28]/12 space-y-1">
-          <div className="flex items-center justify-between text-xs text-[#55615A]">
-            <span>Verified Recycled Weight</span>
-            <Recycle className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
-          </div>
-          <p className="font-mono text-2xl font-semibold text-[#163D2B] tabular-nums">
-            {metrics.verifiedRecycledKg} kg
-          </p>
-          <p className="text-xs text-[#55615A]">Confirmed recycled outcome by partner</p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white border border-[#242D28]/12 space-y-1">
-          <div className="flex items-center justify-between text-xs text-[#55615A]">
-            <span>Estimated CO2e Avoided</span>
-            <Leaf className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
-          </div>
-          <p className="font-mono text-2xl font-semibold text-[#163D2B] tabular-nums">
-            {metrics.estimatedCo2eSavedKg !== null ? `${metrics.estimatedCo2eSavedKg} kg` : 'Pending'}
-          </p>
-          <p className="text-xs text-[#55615A]">Conservative DEFRA/WRAP/EPA WARM factors</p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white border border-[#242D28]/12 space-y-1">
-          <div className="flex items-center justify-between text-xs text-[#55615A]">
-            <span>Repaired · Donated · Reused</span>
-            <Wrench className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
-          </div>
-          <p className="font-mono text-2xl font-semibold text-[#163D2B] tabular-nums">
-            {metrics.itemsRepairedCount} · {metrics.itemsDonatedCount} · {metrics.itemsReusedCount}
-          </p>
-          <p className="text-xs text-[#55615A]">
-            Scrap payout recorded: {formatInrFromPaise(metrics.recordedScrapEarningsPaise)}
-          </p>
-        </div>
+      <section aria-label="Personal sustainability ledger" className="impact-ledger">
+        <dl>
+          {ledger.map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
       </section>
 
       {/* Dashboard Quick Links & Active Collections */}
@@ -124,7 +98,7 @@ export const DashboardAndImpactPage: React.FC<DashboardAndImpactPageProps> = ({ 
                 Active Collection Requests
               </h2>
               <Link to="/orders" className="text-xs font-medium text-[#287A50] hover:underline">
-                View all ({pickupRequests.length})
+                View all ({personalRequests.length})
               </Link>
             </div>
             {activeRequests.length === 0 ? (

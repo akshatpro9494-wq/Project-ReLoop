@@ -17,6 +17,11 @@ export const CollectorPortalPage: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(0);
+  const [acting, setActing] = useState(false);
+
   if (effectiveRole !== 'collector' && effectiveRole !== 'admin') {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 space-y-4">
@@ -51,7 +56,35 @@ export const CollectorPortalPage: React.FC = () => {
     );
   }
 
+  const filtered = pickupRequests.filter((request) =>
+    (!status || request.status === status) &&
+    [request.referenceCode, request.itemTitle, request.generalLocality].some((value) => value.toLowerCase().includes(search.trim().toLowerCase()))
+  );
+  const lastPage = Math.max(0, Math.ceil(filtered.length / 8) - 1);
+  const visiblePage = Math.min(lastPage, page);
+  const visible = filtered.slice(visiblePage * 8, visiblePage * 8 + 8);
+  const queue = (
+    <section className="queue-filters" aria-label="Collection queue">
+      <label>Search requests<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} /></label>
+      <label>Status<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
+        <option value="">All statuses</option>
+        {[...new Set(pickupRequests.map((request) => request.status))].sort().map((value) => (
+          <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>
+        ))}
+      </select></label>
+      <p role="status">{filtered.length} matching requests</p>
+      {lastPage > 0 && (
+        <div className="flex gap-2">
+          <button type="button" className="action-secondary" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>Previous</button>
+          <button type="button" className="action-secondary" disabled={visiblePage === lastPage} onClick={() => setPage(visiblePage + 1)}>Next</button>
+        </div>
+      )}
+    </section>
+  );
+
   const runAction = async (fn: () => Promise<void>, okText: string) => {
+    if (acting) return;
+    setActing(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
@@ -59,6 +92,8 @@ export const CollectorPortalPage: React.FC = () => {
       setFeedback(okText);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update collection status.');
+     } finally {
+      setActing(false);
     }
   };
 
@@ -78,6 +113,7 @@ export const CollectorPortalPage: React.FC = () => {
         </div>
       </header>
 
+      {queue}
       {feedback && (
         <div className="p-3.5 rounded-xl bg-[#CDE89A]/40 text-xs font-medium text-[#163D2B] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-[#287A50]" aria-hidden="true" />
@@ -91,12 +127,12 @@ export const CollectorPortalPage: React.FC = () => {
       )}
 
       <div className="space-y-4">
-        {pickupRequests.map((req) => {
+        {visible.map((req) => {
           const weightVal = weightInputs[req.id] ?? (req.actualWeightKg ? String(req.actualWeightKg) : req.estimatedWeightKg ? String(req.estimatedWeightKg) : '5');
           return (
             <article
               key={req.id}
-              className="rounded-2xl bg-white border border-[#242D28]/12 p-6 space-y-4"
+              className="border-b border-[#242D28]/15 py-5 space-y-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="space-y-1">

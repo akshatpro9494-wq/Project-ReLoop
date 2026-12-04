@@ -14,9 +14,9 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   className = '',
   aspectClassName = 'aspect-[4/3]',
 }) => {
-  const [failed, setFailed] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
 
-  if (!src || failed) {
+  if (!src || src === failedSource) {
     return (
       <div
         className={`${aspectClassName} w-full bg-[#EFECE1] border border-[#242D28]/10 flex flex-col items-center justify-center p-4 text-center ${className}`}
@@ -36,7 +36,8 @@ export const SafeImage: React.FC<SafeImageProps> = ({
         alt={alt}
         referrerPolicy="no-referrer"
         loading="lazy"
-        onError={() => setFailed(true)}
+        onError={() => setFailedSource(src)}
+        decoding="async"
         className="w-full h-full object-cover transition-transform duration-300 ease-out"
       />
     </div>

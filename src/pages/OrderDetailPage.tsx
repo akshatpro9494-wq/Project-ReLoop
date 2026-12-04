@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { SafeImage } from '../components/SafeImage';
 import { useReLoop } from '../context/ReLoopContext';
 import { UpiQrCard } from '../features/payments/UpiQrCard';
 import { LIFECYCLE_MILESTONES, formatInrFromPaise } from '../lib/lifecycle';
@@ -15,6 +16,8 @@ export const OrderDetailPage: React.FC = () => {
     updatePickupPayment,
     createDispute,
     effectiveRole,
+    firebaseUser,
+    authLoading,
   } = useReLoop();
 
   const order = pickupRequests.find((r) => r.id === id);
@@ -24,6 +27,39 @@ export const OrderDetailPage: React.FC = () => {
   const [showDispute, setShowDispute] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+
+  const [photoSources, setPhotoSources] = useState<string[]>([]);
+  const [photoError, setPhotoError] = useState(false);
+  const photos = order?.photoUrls;
+  const canReadPhotos = order?.isDemoData || (firebaseUser && order?.citizenUid === firebaseUser.uid);
+  const isDemoPhoto = Boolean(order?.isDemoData);
+
+  useEffect(() => {
+    setPhotoSources([]);
+    setPhotoError(false);
+    if (!canReadPhotos || !photos?.length) return;
+    if (isDemoPhoto) {
+      setPhotoSources(photos.filter((source) => source.startsWith('blob:') || source.startsWith('/photos/')));
+      return;
+    }
+    let active = true;
+    const created: string[] = [];
+    void import('../lib/storage').then(async ({ readPrivateCollectionPhoto }) => {
+      const results = await Promise.allSettled(photos.map(readPrivateCollectionPhoto));
+      if (!active) return;
+      for (const result of results) {
+        if (result.status === 'fulfilled') created.push(URL.createObjectURL(result.value));
+      }
+      setPhotoSources(created);
+      setPhotoError(created.length !== photos.length);
+    }).catch(() => { if (active) setPhotoError(true); });
+    return () => {
+      active = false;
+      created.forEach((source) => URL.revokeObjectURL(source));
+    };
+  }, [canReadPhotos, isDemoPhoto, photos]);
+
+  if (authLoading && !order) return <p role="status" className="page-container py-10">Loading your collection…</p>;
 
   if (!order) {
     return (
@@ -103,6 +139,16 @@ export const OrderDetailPage: React.FC = () => {
             <p className="text-xs text-[#55615A]">Outcome: {order.outcome}</p>
           </div>
         </div>
+
+        {(photoSources.length > 0 || photoError) && (
+          <section className="space-y-3">
+            <h2 className="font-display text-xl text-forest">Collection photos</h2>
+            {photoError && <p role="status" className="text-sm text-charcoal-muted">Some photos could not be loaded.</p>}
+            <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {photoSources.map((source, index) => <li key={source}><SafeImage src={source} alt={`Collection photo ${index + 1}`} /></li>)}
+            </ul>
+          </section>
+        )}
 
         {/* Visual Milestone Stepper */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">

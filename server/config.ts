@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { isValidUpiId } from '../src/lib/payments';
+import { isValidUpiId } from '../src/lib/payments.ts';
 
 export interface ServerConfigStatus {
   mode: 'demo' | 'live';
@@ -17,36 +15,20 @@ export interface ServerConfigStatus {
   liveCollectionsEnabled: boolean;
 }
 
-export function readFirebaseConfigFile(): Record<string, string> | null {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const raw = fs.readFileSync(configPath, 'utf8');
-      return JSON.parse(raw) as Record<string, string>;
-    }
-  } catch {
-    // Ignore parse error and fall back to env vars
-  }
-  return null;
-}
-
 export function getServerConfigStatus(): ServerConfigStatus {
-  const fileConfig = readFirebaseConfigFile();
+
   const projectId =
     process.env.FIREBASE_PROJECT_ID ||
     process.env.VITE_FIREBASE_PROJECT_ID ||
-    fileConfig?.projectId ||
     null;
   const firestoreDatabaseId =
     process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
-    fileConfig?.firestoreDatabaseId ||
-    null;
+    (projectId ? '(default)' : null);
   const storageBucket =
     process.env.VITE_FIREBASE_STORAGE_BUCKET ||
-    fileConfig?.storageBucket ||
     null;
 
-  const firebaseConfigured = Boolean(projectId && (fileConfig?.apiKey || process.env.VITE_FIREBASE_API_KEY));
+  const firebaseConfigured = Boolean(projectId && process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_AUTH_DOMAIN && process.env.VITE_FIREBASE_APP_ID);
   const supabaseConfigured = Boolean(
     process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_STORAGE_BUCKET
   );

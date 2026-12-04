@@ -1,5 +1,5 @@
-import { getServerConfigStatus } from '../config';
-import { createRequestId } from '../security/rateLimit';
+import { getServerConfigStatus } from '../config.ts';
+import { createRequestId } from '../security/rateLimit.ts';
 
 export function buildHealthPayload() {
   const cfg = getServerConfigStatus();

@@ -25,14 +25,9 @@ service firebase.storage {
       allow delete: if isSignedIn() && request.auth.uid == ownerUid;
     }
 
-    // Private collection & dispute evidence: strictly restricted to owner or assigned staff
+    // Private evidence is retrieved through the authenticated SDK by its owner.
     match /collections/{citizenUid}/{requestId}/{fileName} {
-      allow read: if isSignedIn() && (
-        request.auth.uid == citizenUid ||
-        request.auth.token.role == 'admin' ||
-        request.auth.token.role == 'collector' ||
-        request.auth.token.role == 'partner'
-      );
+      allow read: if isSignedIn() && request.auth.uid == citizenUid;
       allow create, update: if isSignedIn()
         && request.auth.uid == citizenUid
         && isValidImageUpload();

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleAiClassify } from '../../server/handlers/classify';
-import { checkSingleInstanceRateLimit, createRequestId } from '../../server/security/rateLimit';
+import { handleAiClassify } from '../../server/handlers/classify.ts';
+import { checkSingleInstanceRateLimit, createRequestId } from '../../server/security/rateLimit.ts';
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   if ('body' in req && (req as IncomingMessage & { body?: unknown }).body !== undefined) {
