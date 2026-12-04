@@ -5,6 +5,8 @@ import { useReLoop } from '../context/ReLoopContext';
 import { formatInrFromPaise } from '../lib/lifecycle';
 
 export const CollectorPortalPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const {
     effectiveRole,
     demoMode,
@@ -27,15 +29,15 @@ export const CollectorPortalPage: React.FC = () => {
       <div className="max-w-3xl mx-auto px-4 py-16 space-y-4">
         <div className="p-8 rounded-2xl bg-white border border-[#242D28]/12 space-y-4">
           <h1 className="font-display text-2xl font-semibold text-[#163D2B]">
-            Collector Portal Access Restricted
+            {local("Collector Portal Access Restricted", "संग्रहकर्ता कार्यक्षेत्र तक सीमित पहुँच")}
           </h1>
           <p className="text-sm text-[#55615A]">
             Field collector dispatch requires an authorized collector credential in /staff/{'{uid}'}.
-            {demoMode &&
+            {__RELOOP_FIXTURES__ && demoMode &&
               ' In Public Demonstration Mode, you can preview the Collector Portal using the role switcher below.'}
           </p>
           <div className="flex flex-wrap gap-3">
-            {demoMode && (
+            {__RELOOP_FIXTURES__ && demoMode && (
               <button
                 type="button"
                 onClick={() => setDemoPortalRole('collector')}
@@ -48,7 +50,7 @@ export const CollectorPortalPage: React.FC = () => {
               to="/"
               className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#163D2B]"
             >
-              Return Home
+              {local("Return Home", "मुख्य पृष्ठ पर लौटें")}
             </Link>
           </div>
         </div>
@@ -67,7 +69,7 @@ export const CollectorPortalPage: React.FC = () => {
     <section className="queue-filters" aria-label="Collection queue">
       <label>Search requests<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} /></label>
       <label>Status<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
-        <option value="">All statuses</option>
+        <option value="">{local("All statuses", "सभी स्थितियाँ")}</option>
         {[...new Set(pickupRequests.map((request) => request.status))].sort().map((value) => (
           <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>
         ))}
@@ -75,8 +77,8 @@ export const CollectorPortalPage: React.FC = () => {
       <p role="status">{filtered.length} matching requests</p>
       {lastPage > 0 && (
         <div className="flex gap-2">
-          <button type="button" className="action-secondary" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>Previous</button>
-          <button type="button" className="action-secondary" disabled={visiblePage === lastPage} onClick={() => setPage(visiblePage + 1)}>Next</button>
+          <button type="button" className="action-secondary" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>{local("Previous", "पिछला")}</button>
+          <button type="button" className="action-secondary" disabled={visiblePage === lastPage} onClick={() => setPage(visiblePage + 1)}>{local("Next", "अगला")}</button>
         </div>
       )}
     </section>
@@ -105,7 +107,7 @@ export const CollectorPortalPage: React.FC = () => {
             Field Logistics · Jabalpur Dispatch
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
-            Collector Portal
+            {local("Collector Portal", "संग्रहकर्ता कार्यक्षेत्र")}
           </h1>
           <p className="text-sm text-[#55615A]">
             Accept assigned pickups, update arrival progress, record measured weights, and confirm partner handover.

@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin, Navigation, ShieldCheck } from 'lucide-react';
 import { useReLoop } from '../../context/ReLoopContext';
-import { JABALPUR_CENTER, JABALPUR_LOCALITIES } from '../../lib/demoData';
+import { JABALPUR_CENTER, JABALPUR_LOCALITIES } from '../../lib/jabalpur';
 import type { LocationSourceMode } from '../../types/domain';
 
 const LeafletMapCanvas = lazy(() => import('./LeafletMapCanvas'));

@@ -153,7 +153,7 @@ Every category uses a dedicated Zod-validated intake schema capturing item descr
 - **Credential Safety:** ReLoop **never** collects card numbers, CVVs, UPI PINs, or net-banking passwords.
 - **External UPI Initiation:**
   - Opens external UPI apps via `upi://pay` deep links on mobile and generates a standard **UPI QR code** on desktop.
-  - Platform owner's proposed contact `+91 95846 70688` is documented strictly as an **unverified payment contact**, NOT a confirmed merchant UPI VPA. External UPI initiation remains disabled until a confirmed, validated recipient UPI ID (`handle@bank`) is configured.
+  - Platform owner's proposed contact `[redacted contact]` is documented strictly as an **unverified payment contact**, NOT a confirmed merchant UPI VPA. External UPI initiation remains disabled until a confirmed, validated recipient UPI ID (`handle@bank`) is configured.
 - **Citizen UPI Linking (Scrap Payouts):** Citizens can add, edit, remove, and validate format of their own UPI ID in private profile settings, displayed masked (`a***@oksbi`) and restricted to the citizen and authorized payout participants. Saving a UPI ID does not verify bank ownership.
 - **Honest Payment State Machine:**
   `method_selected` → `initiated_externally` → `reported_by_participant` → `awaiting_verification` → `manually_reconciled` | `cancelled_or_failed`.
@@ -241,7 +241,7 @@ Every category uses a dedicated Zod-validated intake schema capturing item descr
 ## 17. External Dependencies and Limitations
 
 1. **Firebase Project & Billing:** Google Sign-In and Cloud Firestore operate on Firebase's Spark (free) tier within quotas. **Firebase Storage** may require upgrading to the Blaze (pay-as-you-go) plan depending on regional project policy; if unpaid/blocked, **Cloudflare R2** or **Supabase Storage** (free tiers) via signed upload URLs from `/api/storage/presign` is the designated zero-cost alternative. Never auto-activate paid billing.
-2. **Payment Configuration:** `+91 95846 70688` is an unverified phone contact. Real UPI collection requires a confirmed merchant/recipient VPA (`@bank`), and card/net-banking require future RBI-compliant gateway onboarding.
+2. **Payment Configuration:** `[redacted contact]` is an unverified phone contact. Real UPI collection requires a confirmed merchant/recipient VPA (`@bank`), and card/net-banking require future RBI-compliant gateway onboarding.
 3. **Optional Gemini AI (`GEMINI_API_KEY`):** Enhances item classification and listing descriptions via `/api/ai/classify`, but the entire platform must function with zero degradation if `GEMINI_API_KEY` is absent. AI never certifies electrical/battery safety or item valuation.
 4. **Commercial Operations Gate:** Live operations in Jabalpur require legal entity registration, partner verification agreements, and privacy policy publication before onboarding real citizens or scrap dealers.
 5. **Map & Browser Limits:** OpenStreetMap/Nominatim usage is subject to public tile/rate-limit policies; 165 FPS rendering depends on client hardware and browser compositor support.

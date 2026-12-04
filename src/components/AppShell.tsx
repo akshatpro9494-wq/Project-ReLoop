@@ -65,7 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {demoMode && (
+      {__RELOOP_FIXTURES__ && demoMode && (
         <div className="demo-strip">
           <div className="page-container demo-layout">
             <p>{hindi ? 'डेमो · उदाहरण वस्तुएँ और पिकअप' : 'Demo mode · Sample listings and collections'}</p>

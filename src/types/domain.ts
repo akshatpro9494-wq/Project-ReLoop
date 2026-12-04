@@ -209,6 +209,7 @@ export interface PickupRequest {
   generalLocality: string;
   photoUrls: string[];
   idempotencyKey: string;
+  exclusiveSlot?: boolean;
   revision: number;
   isDemoData: boolean;
   privateLocation?: PrivatePickupLocation;
@@ -291,6 +292,7 @@ export interface AppOperationalConfig {
   externalUpiEnabled: boolean;
   confirmedUpiVpa: string;
   confirmedUpiName: string;
+  confirmedUpiPartnerId: string;
   storageProvider: 'firebase' | 'supabase' | 'demo_local';
   geminiConfigured: boolean;
   updatedAt: string;

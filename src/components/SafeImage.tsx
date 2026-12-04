@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Leaf } from 'lucide-react';
 
 interface SafeImageProps {
@@ -16,7 +16,30 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 }) => {
   const [failedSource, setFailedSource] = useState<string>();
 
-  if (!src || src === failedSource) {
+  const [resolved, setResolved] = useState<{ path: string; url: string }>();
+  const objectPath = src?.startsWith('listings/') ? src : undefined;
+  useEffect(() => {
+    if (!objectPath) return;
+    let active = true;
+    let objectUrl: string | undefined;
+    void import('../lib/storage').then(({ readStoragePhoto }) => readStoragePhoto(objectPath))
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setResolved({ path: objectPath, url: objectUrl });
+      }).catch(() => {
+        if (active) setFailedSource(objectPath);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [objectPath]);
+  const imageSource = objectPath
+    ? (resolved?.path === objectPath ? resolved.url : undefined)
+    : src;
+
+  if (!imageSource || src === failedSource) {
     return (
       <div
         className={`${aspectClassName} w-full bg-[#EFECE1] border border-[#242D28]/10 flex flex-col items-center justify-center p-4 text-center ${className}`}
@@ -32,7 +55,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   return (
     <div className={`${aspectClassName} w-full overflow-hidden bg-[#EFECE1] ${className}`}>
       <img
-        src={src}
+        src={imageSource}
         alt={alt}
         referrerPolicy="no-referrer"
         loading="lazy"

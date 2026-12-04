@@ -4,7 +4,8 @@
  */
 
 import React, { Suspense, lazy } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, ScrollRestoration } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, ScrollRestoration, Link, useLocation } from 'react-router-dom';
+import { isFirebaseConfigured } from './lib/firebaseConfig';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReLoopProvider, useReLoop } from './context/ReLoopContext';
@@ -45,6 +46,27 @@ const RouteLoadingFallback: React.FC = () => {
   </div>;
 };
 
+function AccountRequired({ children }: { children: React.ReactNode }) {
+  const route = useLocation();
+  const { firebaseUser, authLoading, lang } = useReLoop();
+  if (__RELOOP_FIXTURES__ || firebaseUser?.emailVerified) return children;
+  if (authLoading) return <RouteLoadingFallback />;
+  const hindi = lang === 'hi';
+  return (
+    <section className="page-container py-12 space-y-4">
+      <h1 className="font-display text-3xl text-forest">
+        {isFirebaseConfigured ? (hindi ? 'जारी रखने के लिए साइन इन करें' : 'Sign in to continue') :
+          (hindi ? 'खाता सेवाएँ अभी उपलब्ध नहीं हैं' : 'Account services are currently unavailable')}
+      </h1>
+      {isFirebaseConfigured &&
+        <Link className="action-primary" to="/login" state={{ returnTo: route.pathname + route.search }}>
+          {hindi ? 'Google से साइन इन करें' : 'Sign in with Google'}
+        </Link>}
+      <Link className="text-link" to="/marketplace">{hindi ? 'बाज़ार देखें' : 'Browse marketplace'}</Link>
+    </section>
+  );
+}
+
 function Layout() {
   return (
     <AppShell>
@@ -68,34 +90,34 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/sell-scrap" element={<ServicesPage activeCategory="sell-scrap" />} />
 
     <Route path="/marketplace" element={<MarketplacePage />} />
-    <Route path="/listings/create" element={<CreateListingPage />} />
+    <Route path="/listings/create" element={<AccountRequired><CreateListingPage /></AccountRequired>} />
     <Route path="/listings/:id" element={<ListingDetailPage />} />
 
     <Route path="/partners" element={<PartnersPage />} />
     <Route path="/partners/:id" element={<PartnersPage />} />
 
-    <Route path="/pickup" element={<PickupSchedulePage />} />
-    <Route path="/checkout" element={<PickupSchedulePage />} />
-    <Route path="/orders" element={<OrdersPage />} />
-    <Route path="/orders/:id" element={<OrderDetailPage />} />
-    <Route path="/track" element={<OrdersPage trackMode />} />
+    <Route path="/pickup" element={<AccountRequired><PickupSchedulePage /></AccountRequired>} />
+    <Route path="/checkout" element={<AccountRequired><PickupSchedulePage /></AccountRequired>} />
+    <Route path="/orders" element={<AccountRequired><OrdersPage /></AccountRequired>} />
+    <Route path="/orders/:id" element={<AccountRequired><OrderDetailPage /></AccountRequired>} />
+    <Route path="/track" element={<AccountRequired><OrdersPage trackMode /></AccountRequired>} />
 
-    <Route path="/dashboard" element={<DashboardAndImpactPage mode="dashboard" />} />
-    <Route path="/impact" element={<DashboardAndImpactPage mode="impact" />} />
+    <Route path="/dashboard" element={<AccountRequired><DashboardAndImpactPage mode="dashboard" /></AccountRequired>} />
+    <Route path="/impact" element={<AccountRequired><DashboardAndImpactPage mode="impact" /></AccountRequired>} />
 
-    <Route path="/notifications" element={<NotificationsPage />} />
-    <Route path="/saved" element={<SavedItemsPage />} />
+    <Route path="/notifications" element={<AccountRequired><NotificationsPage /></AccountRequired>} />
+    <Route path="/saved" element={<AccountRequired><SavedItemsPage /></AccountRequired>} />
 
     <Route path="/login" element={<ProfileAndSettingsPage section="login" />} />
     <Route path="/profile" element={<ProfileAndSettingsPage section="profile" />} />
     <Route path="/settings" element={<ProfileAndSettingsPage section="profile" />} />
     <Route
       path="/settings/addresses"
-      element={<ProfileAndSettingsPage section="addresses" />}
+      element={<AccountRequired><ProfileAndSettingsPage section="addresses" /></AccountRequired>}
     />
     <Route
       path="/settings/payouts"
-      element={<ProfileAndSettingsPage section="payouts" />}
+      element={<AccountRequired><ProfileAndSettingsPage section="payouts" /></AccountRequired>}
     />
 
     <Route path="/collector" element={<CollectorPortalPage />} />

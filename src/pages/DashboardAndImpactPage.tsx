@@ -52,7 +52,7 @@ export const DashboardAndImpactPage: React.FC<DashboardAndImpactPageProps> = ({ 
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs font-medium uppercase tracking-wider text-[#287A50]">
             {mode === 'dashboard' ? 'Citizen Workspace' : 'Environmental Accounting'}
-            {demoMode && ' · Demonstration Dataset'}
+            {__RELOOP_FIXTURES__ && demoMode && ' · Demonstration Dataset'}
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#163D2B]">
             {mode === 'dashboard'

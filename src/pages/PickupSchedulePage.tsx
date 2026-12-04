@@ -5,21 +5,16 @@ import { useReLoop } from '../context/ReLoopContext';
 import { CameraImageUploader, type UploadedPhotoItem } from '../features/camera/CameraImageUploader';
 import { LocationPicker, type LocationValue } from '../features/location/LocationPicker';
 import { OptionalAiAssistPanel } from '../features/ai/OptionalAiAssistPanel';
-import { JABALPUR_LOCALITIES } from '../lib/demoData';
+import { JABALPUR_LOCALITIES } from '../lib/jabalpur';
 import { deleteLocalDraft, getLocalDraft, saveLocalDraft } from '../lib/drafts';
-import { calculateIndicativePricePaise, formatInrFromPaise } from '../lib/lifecycle';
+import { calculateIndicativePricePaise, formatInrFromPaise, PICKUP_TIME_SLOTS, pickupDateInJabalpur } from '../lib/lifecycle';
 import { pickupRequestInputSchema, serviceCategorySchema } from '../schemas/reloop';
 import type { PaymentMethod, ServiceCategory } from '../types/domain';
 
 const PICKUP_DRAFT_ID = 'draft_pickup_booking';
-const TIME_SLOTS = [
-  '09:00 AM - 11:00 AM',
-  '11:00 AM - 01:00 PM',
-  '02:00 PM - 04:00 PM',
-  '04:00 PM - 06:00 PM',
-];
-
 export const PickupSchedulePage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const route = useLocation();
@@ -54,12 +49,13 @@ export const PickupSchedulePage: React.FC = () => {
     }
   }, []);
 
-  const [entityId] = useState(() => `req_${Date.now()}`);
   const [idempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID()
       : `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
+
+  const entityId = `req_${idempotencyKey}`;
 
   const [location, setLocation] = useState<LocationValue>({
     city: 'Jabalpur',
@@ -92,9 +88,9 @@ export const PickupSchedulePage: React.FC = () => {
 
   const [slotDate, setSlotDate] = useState(() => {
     const d = new Date(Date.now() + 86400_000);
-    return d.toISOString().slice(0, 10);
+    return pickupDateInJabalpur(d);
   });
-  const [slotWindow, setSlotWindow] = useState(TIME_SLOTS[0]);
+  const [slotWindow, setSlotWindow] = useState<string>(PICKUP_TIME_SLOTS[0]);
 
   const paymentDirection =
     serviceCategory === 'sell-scrap'
@@ -240,10 +236,10 @@ export const PickupSchedulePage: React.FC = () => {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-[0.12em] text-[#92785C] font-medium">
-          {demoMode ? 'Demonstration Pickup Workflow' : 'Live Collection Scheduling'}
+          {__RELOOP_FIXTURES__ && demoMode ? 'Demonstration Pickup Workflow' : 'Live Collection Scheduling'}
         </p>
         <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
-          Schedule a Pickup
+          {local("Schedule a Pickup", "पिकअप तय करें")}
         </h1>
         <p className="text-sm text-[#55615A]">
           Complete the four steps below. Your request is registered only after confirmation.
@@ -292,7 +288,7 @@ export const PickupSchedulePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="pk-cat" className="block text-xs font-medium text-[#242D28] mb-1">
-                  Service Category
+                  {local("Service Category", "सेवा श्रेणी")}
                 </label>
                 <select
                   id="pk-cat"
@@ -422,7 +418,7 @@ export const PickupSchedulePage: React.FC = () => {
                 }}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
               >
-                Continue to Photos
+                {local("Continue to Photos", "तस्वीरों पर जाएँ")}
               </button>
             </div>
           </div>
@@ -442,14 +438,14 @@ export const PickupSchedulePage: React.FC = () => {
                 onClick={() => setStep(1)}
                 className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium"
               >
-                Back
+                {local("Back", "वापस")}
               </button>
               <button
                 type="button"
                 onClick={() => setStep(3)}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
               >
-                Continue to Location
+                {local("Continue to Location", "स्थान पर जाएँ")}
               </button>
             </div>
           </section>
@@ -464,7 +460,7 @@ export const PickupSchedulePage: React.FC = () => {
                 onClick={() => setStep(2)}
                 className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium"
               >
-                Back
+                {local("Back", "वापस")}
               </button>
               <button
                 type="button"
@@ -478,7 +474,7 @@ export const PickupSchedulePage: React.FC = () => {
                 }}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
               >
-                Continue to Partner & Payment
+                {local("Continue to Partner & Payment", "भागीदार और भुगतान पर जाएँ")}
               </button>
             </div>
           </div>
@@ -489,7 +485,7 @@ export const PickupSchedulePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="pk-partner" className="block text-xs font-medium text-[#242D28] mb-1">
-                  Participating Partner
+                  {local("Participating Partner", "संग्रह भागीदार")}
                 </label>
                 <select
                   id="pk-partner"
@@ -510,11 +506,12 @@ export const PickupSchedulePage: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label htmlFor="pk-date" className="block text-xs font-medium text-[#242D28] mb-1">
-                    Pickup Date
+                    {local("Pickup Date", "पिकअप की तारीख")}
                   </label>
                   <input
                     id="pk-date"
                     type="date"
+                    min={pickupDateInJabalpur()}
                     value={slotDate}
                     onChange={(e) => setSlotDate(e.target.value)}
                     className="w-full rounded-lg border border-[#242D28]/20 bg-white px-2.5 py-2.5 text-sm font-mono"
@@ -523,7 +520,7 @@ export const PickupSchedulePage: React.FC = () => {
                 </div>
                 <div>
                   <label htmlFor="pk-slot" className="block text-xs font-medium text-[#242D28] mb-1">
-                    Time Slot
+                    {local("Time Slot", "समय")}
                   </label>
                   <select
                     id="pk-slot"
@@ -531,7 +528,7 @@ export const PickupSchedulePage: React.FC = () => {
                     onChange={(e) => setSlotWindow(e.target.value)}
                     className="w-full rounded-lg border border-[#242D28]/20 bg-white px-2.5 py-2.5 text-sm"
                   >
-                    {TIME_SLOTS.map((slot) => (
+                    {PICKUP_TIME_SLOTS.map((slot) => (
                       <option key={slot} value={slot}>
                         {slot}
                       </option>
@@ -542,11 +539,11 @@ export const PickupSchedulePage: React.FC = () => {
             </div>
 
             <details open className="checkout-summary">
-              <summary>Pickup summary</summary>
+              <summary>{local("Pickup summary", "पिकअप का सार")}</summary>
               <dl>
                 <div><dt>Item</dt><dd>{itemTitle}</dd></div>
-                <div><dt>Estimated weight</dt><dd>{estimatedWeightKg} kg</dd></div>
-                <div><dt>Pickup address</dt><dd>{location.street}, {location.locality}</dd></div>
+                <div><dt>{local("Estimated weight", "अनुमानित वज़न")}</dt><dd>{estimatedWeightKg} kg</dd></div>
+                <div><dt>{local("Pickup address", "पिकअप का पता")}</dt><dd>{location.street}, {location.locality}</dd></div>
               </dl>
             </details>
 
@@ -621,15 +618,15 @@ export const PickupSchedulePage: React.FC = () => {
                   >
                     <p className="text-sm font-medium text-[#55615A] flex items-center gap-1.5">
                       <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Credit card</span>
+                      <span>{local("Credit card", "क्रेडिट कार्ड")}</span>
                     </p>
                     <p className="text-xs text-[#92785C] mt-0.5">
-                      Gateway integration unavailable in this release
+                      {local("Online payments are currently unavailable", "ऑनलाइन भुगतान अभी उपलब्ध नहीं है")}
                     </p>
                   </div>
 
                   <div aria-disabled="true" className="p-3.5 rounded-xl border border-[#242D28]/10 bg-ivory-surface text-charcoal-muted">
-                    <p className="text-sm font-medium flex items-center gap-1.5"><Lock className="size-3.5" aria-hidden="true" /> Debit card</p>
+                    <p className="text-sm font-medium flex items-center gap-1.5"><Lock className="size-3.5" aria-hidden="true" /> {local("Debit card", "डेबिट कार्ड")}</p>
                     <p className="text-xs mt-1">Gateway unavailable</p>
                   </div>
 
@@ -639,10 +636,10 @@ export const PickupSchedulePage: React.FC = () => {
                   >
                     <p className="text-sm font-medium text-[#55615A] flex items-center gap-1.5">
                       <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Net Banking</span>
+                      <span>{local("Net Banking", "नेट बैंकिंग")}</span>
                     </p>
                     <p className="text-xs text-[#92785C] mt-0.5">
-                      Gateway integration unavailable in this release
+                      {local("Online payments are currently unavailable", "ऑनलाइन भुगतान अभी उपलब्ध नहीं है")}
                     </p>
                   </div>
                 </div>
@@ -655,7 +652,7 @@ export const PickupSchedulePage: React.FC = () => {
                 onClick={() => setStep(3)}
                 className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium"
               >
-                Back
+                {local("Back", "वापस")}
               </button>
               {demoMode && operationalConfig.liveCollectionsEnabled && (
                 <Link className="text-link" to="/login" state={{ returnTo: route.pathname + route.search }}>Sign in for a live pickup</Link>
@@ -666,7 +663,7 @@ export const PickupSchedulePage: React.FC = () => {
                 className="inline-flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50] disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>{submitting ? 'Registering request…' : demoMode ? 'Confirm demo pickup' : 'Confirm Pickup Booking'}</span>
+                <span>{submitting ? 'Registering request…' : __RELOOP_FIXTURES__ && demoMode ? 'Confirm demo pickup' : local("Confirm Pickup Booking", "पिकअप की पुष्टि करें")}</span>
               </button>
             </div>
           </div>

@@ -1,17 +1,18 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  reauthenticateWithPopup,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
   signOut,
   type Auth,
+  type User,
 } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   type Firestore,
 } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
@@ -27,13 +28,13 @@ if (isFirebaseConfigured) {
   try {
     db = initializeFirestore(app, {
       ignoreUndefinedProperties: true,
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      localCache: memoryLocalCache(),
     }, databaseId);
   } catch {
     db = getFirestore(app, databaseId);
   }
   auth = getAuth(app);
-  if (resolvedConfig.storageBucket) storage = getStorage(app);
+  if (resolvedConfig.storageBucket && databaseId === '(default)') storage = getStorage(app);
 }
 
 export { db, auth, storage };
@@ -59,4 +60,8 @@ export async function signInWithGoogle() {
 
 export async function signOutFirebase() {
   if (auth) await signOut(auth);
+}
+
+export function reauthenticateAccount(user: User) {
+  return reauthenticateWithPopup(user, new GoogleAuthProvider());
 }

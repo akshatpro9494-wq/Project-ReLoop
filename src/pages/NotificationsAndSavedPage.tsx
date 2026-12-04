@@ -6,12 +6,14 @@ import { SafeImage } from '../components/SafeImage';
 import { formatInrFromPaise } from '../lib/lifecycle';
 
 export const NotificationsPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const { notifications, markNotificationRead } = useReLoop();
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
       <header className="space-y-1 border-b border-[#242D28]/10 pb-5">
-        <h1 className="font-display text-3xl font-semibold text-[#163D2B]">Notifications</h1>
+        <h1 className="font-display text-3xl font-semibold text-[#163D2B]">{local("Notifications", "सूचनाएँ")}</h1>
         <p className="text-sm text-[#55615A]">
           Pickup confirmations, partner updates, and reconciliation alerts.
         </p>
@@ -72,6 +74,8 @@ export const NotificationsPage: React.FC = () => {
 };
 
 export const SavedItemsPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const { listings, savedListingIds, toggleSavedListing } = useReLoop();
   const savedItems = listings.filter((item) => savedListingIds.includes(item.id));
 

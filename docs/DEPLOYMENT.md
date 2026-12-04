@@ -1,21 +1,27 @@
 # ReLoop deployment
 
-## Vercel
+## Public Vercel release
 
-Use the Vite preset, Node.js 24, `npm ci`, and `npm run build`. The output directory is `dist`. Vercel serves browser routes through the SPA rewrite and handles `/api/health` and `/api/ai/classify` as serverless functions. Browser requests use same-origin API URLs. Serve production on HTTPS for camera and geolocation.
+1. Sign in with the Vercel account that owns ReLoop. Open the existing project for `akshatpro9494-wq/Project-ReLoop` if it is already connected. Otherwise import that repository under **Add New → Project**. Use `reloop` if the project hostname is available.
+2. Set the production branch to `main`, the framework to Vite, and the Node runtime to 24.x. The install command is `npm ci`, the build command is `npm run build`, and the output directory is `dist`. These settings are also checked into `vercel.json`. Only use the normal production build for hosting.
+3. Keep the live collection, listing and UPI variables disabled until the corresponding services have been verified and approved. The anonymous production experience works with no account configuration. In **Settings → Deployment Protection**, verify that the production deployment permits anonymous visitors.
+4. Deploy the intended `main` revision. Inspect the deployment's Git commit and test the public HTTPS alias without a Vercel session. Verify `/`, all six service paths, `/marketplace`, `/login`, `/api/health`, `/manifest.webmanifest`, and a public image. An API request to an unknown endpoint should return 404.
 
-## Firebase prerequisites
+The CLI alternative for an authorized owner is to link the checkout to the existing project and run `vercel deploy --prod` from the verified `main` revision. A temporary anonymous deployment does not establish project ownership or the final hostname.
 
-1. Copy the Firebase **Web app SDK configuration** into `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID`. Set `VITE_FIREBASE_STORAGE_BUCKET` for durable uploads. These variables are public client configuration. Add `VITE_FIREBASE_FIRESTORE_DATABASE_ID` when targeting a named database. The application otherwise selects `(default)`. Align the deployment target in `firebase.json` with that choice.
-2. Enable Google sign-in in Firebase Authentication. Add the exact production and preview hostnames to Authorized Domains. Use `localhost` for local interactive Firebase testing if needed.
-3. Deploy the reviewed Firestore rules and indexes and Storage rules to an isolated staging project. Verify two independent accounts, their authorized reads and writes, and the Storage bucket CORS required for authenticated blob reads from the deployed origin. Confirm the bucket and billing policy through Firebase Console when enabling live storage.
-4. Provision administrators with `/admins/{uid}`. Provision collectors and partner staff with `/staff/{uid}` containing the corresponding `role`, `active: true`, and the assigned `partnerId`. Create the verified, active partner records used for bookings. Ensure a partner's authorized operator owns its directory record if they need to change facility availability.
-5. Enable `VITE_ENABLE_LIVE_LISTINGS` and `VITE_ENABLE_LIVE_COLLECTIONS` only after staging verification and an operational decision to accept real requests. Keep `VITE_ENABLE_EXTERNAL_UPI=false` until a verified merchant VPA and name are configured. Card and net banking require a separate authorized gateway integration.
+## Firebase staging and production
 
-Collection photos use owner-authenticated Storage paths and new records avoid shareable token URLs. Review previously uploaded objects and their access tokens before migrating existing evidence. Listing photos are public catalog assets. Profiles, exact pickup addresses, and payout settings have separate Firestore document paths.
+1. Confirm the Firebase project ID and copy the **Web app SDK configuration** into `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID`. These are public SDK values. Supply `VITE_FIREBASE_FIRESTORE_DATABASE_ID` for an authorized named Firestore database. The client otherwise selects `(default)`. Check the chosen target in `firebase.json` before any deployment.
+2. Enable **Firebase Console → Authentication → Sign-in method → Google** and set the project support email. The owner adds the exact verified Vercel alias, without a protocol or path, under **Authentication → Settings → Authorized domains → Add domain**. Separately authorize any intentional preview host. Use an isolated staging project for test accounts.
+3. Deploy Firestore rules and indexes only to the selected project and database. Firebase Storage checks on published listings and assigned evidence use Firestore cross-service reads from **`(default)`**. Use that database for managed photos or validate a different storage authorization architecture for a named database. Photos are disabled for a named database in the current client. Test bucket CORS for authenticated blob reads, then configure `VITE_FIREBASE_STORAGE_BUCKET`. A bucket, billing eligibility and cross-service rules access require the project owner's approval.
+4. Provision administrators out of band at `/admins/{uid}`. Provision collector and partner staff at `/staff/{uid}` with `role`, `active: true`, and the assigned `partnerId`. Use verified, active organizations and actual service areas and times. A partner's operator must own the partner record to update its directory settings.
+5. Only after staging verification, create or update `/settings/operational` with the approved flags and then enable the matching Vercel environment variables. Firestore independently requires the relevant setting to permit new listings, booking reservations, and external UPI initiation. No live gates are enabled by the checked-in defaults.
+6. Real UPI handoff also requires a VPA, recipient name and matching verified partner ID in `VITE_CONFIRMED_UPI_VPA`, `VITE_CONFIRMED_UPI_NAME` and `VITE_CONFIRMED_UPI_PARTNER_ID`. The operator verifies recipient ownership and final agreed amounts before enablement. Credit, debit and net banking require an authorized provider. Keep testing financial operations on isolated fixtures with no real transfers.
 
-## Optional provider access
+New photo records reference scoped object paths. Anonymous gallery reads require a published listing that references the exact object. Collection evidence is available to its owner and assigned staff through Firebase Storage rules. Audit historical object download tokens and orphaned objects before enabling an existing bucket.
 
-- OpenStreetMap tiles use `https://tile.openstreetmap.org/{z}/{x}/{y}.png` by default. Set `VITE_OSM_TILE_URL` for an approved provider, and review the provider's usage and attribution requirements before production traffic.
-- `GEMINI_API_KEY` enables optional classification. Keep it server-side. `GEMINI_MODEL` can select a model available to the configured project.
-- Access to Firebase Auth, Firestore, and Storage endpoints is required for live testing. In a restricted development network, Firebase Emulator Suite also needs access to `storage.googleapis.com` for its official artifacts.
+The optional description assistant is disabled by default. Opt-in requires `RELOOP_ENABLE_AI=true`, server-only `GEMINI_API_KEY`, and verified Firebase identity tokens. If enabled, verify Google public signing-key access and configure provider quotas. The map defaults to `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. Follow the tile provider's usage and attribution requirements.
+
+## Local staging verification
+
+Run the committed unit and browser checks, then run Firestore and Storage against the isolated emulator project in [the README](../README.md). Firebase service credentials and paid resources are unnecessary for that suite. Test authorization, session restoration, live bucket retrieval, policies governing data retention, and both assigned and unrelated accounts separately on approved staging.

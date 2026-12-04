@@ -258,7 +258,7 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
       const sanitized = await processAndStripImageExif(rawFile);
       if (cancelled || !mounted.current) return;
       const localUrl = URL.createObjectURL(sanitized.blob);
-      if (demoMode || !firebaseUser) {
+      if (__RELOOP_FIXTURES__ && (demoMode || !firebaseUser)) {
         update({ previewUrl: localUrl, downloadUrl: localUrl, status: 'demo_local', progress: 100 });
         return;
       }
@@ -274,8 +274,7 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
         await deletePersistedImage(result.storagePath);
         return;
       }
-      if (scope === 'listings') URL.revokeObjectURL(localUrl);
-      update({ storagePath: result.storagePath, downloadUrl: result.downloadUrl, previewUrl: scope === 'listings' ? result.downloadUrl : localUrl, status: 'uploaded', progress: 100 });
+      update({ storagePath: result.storagePath, downloadUrl: result.downloadUrl, previewUrl: localUrl, status: 'uploaded', progress: 100 });
     } catch (error) {
       if (mounted.current && !cancelled) update({ status: 'failed', error: error instanceof Error ? error.message : 'Image processing failed.' });
     } finally {
@@ -571,7 +570,7 @@ export const CameraImageUploader: React.FC<CameraImageUploaderProps> = ({
                   <p className="text-[#287A50] font-medium">Persisted to cloud storage</p>
                 )}
 
-                {item.status === 'demo_local' && (
+                {__RELOOP_FIXTURES__ && item.status === 'demo_local' && (
                   <p className="text-[#92785C] font-medium">
                     Demo preview only (sign in for cloud upload)
                   </p>

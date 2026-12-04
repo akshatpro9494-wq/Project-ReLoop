@@ -1,6 +1,5 @@
 import {
   deleteObject,
-  getDownloadURL,
   getBlob,
   ref,
   uploadBytesResumable,
@@ -151,7 +150,7 @@ export function uploadPersistedImage(params: {
       },
     });
 
-    const downloadUrl = await new Promise<string>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       activeTask!.on(
         'state_changed',
         (snapshot) => {
@@ -178,21 +177,14 @@ export function uploadPersistedImage(params: {
             reject(new Error(error.message || 'Cloud storage upload failed.'));
           }
         },
-        async () => {
-          try {
-            const url = params.scope === 'listings' ? await getDownloadURL(activeTask!.snapshot.ref) : storagePath;
-            resolve(url);
-          } catch (err) {
-            reject(err);
-          }
-        }
+        () => resolve()
       );
     });
 
     return {
       id: objectId,
       storagePath,
-      downloadUrl,
+      downloadUrl: storagePath,
       mimeType: processed.mimeType,
       bytes: processed.bytes,
       persistedInCloud: true,
@@ -214,10 +206,9 @@ export async function deletePersistedImage(storagePath: string): Promise<void> {
   await deleteObject(storageRef);
 }
 
-export async function readPrivateCollectionPhoto(storagePath: string): Promise<Blob> {
-  const uid = auth?.currentUser?.uid;
-  if (!storage || !uid || !storagePath.startsWith(`collections/${uid}/`)) {
-    throw new Error('This collection photo is available only to its owner.');
+export async function readStoragePhoto(storagePath: string): Promise<Blob> {
+  if (!storage || !/^(listings|collections)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(jpg|webp)$/.test(storagePath)) {
+    throw new Error('This photo is unavailable.');
   }
   return getBlob(ref(storage, storagePath), MAX_UPLOADED_IMAGE_BYTES);
 }

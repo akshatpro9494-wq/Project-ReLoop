@@ -84,7 +84,7 @@ export function HomePage() {
                     <SafeImage src={item.imageUrls[0]} alt="" aspectClassName="aspect-square" />
                     <div>
                       <p>{item.title}</p>
-                      <span>{item.generalLocality}{item.isDemoData && (hindi ? ' · नमूना' : ' · Demo')}</span>
+                      <span>{item.generalLocality}{__RELOOP_FIXTURES__ && item.isDemoData && (hindi ? ' · नमूना' : ' · Demo')}</span>
                     </div>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Link>
@@ -98,7 +98,7 @@ export function HomePage() {
           <h2>{hindi ? 'कबाड़ का अनुमानित मूल्य' : 'Estimate your scrap value'}</h2>
           {rate ? (
             <>
-              <p>{demoMode ? (hindi ? 'ये केवल उदाहरण दरें हैं।' : 'Illustrative rates. Final prices depend on verified weight and grade.') : (hindi ? 'अंतिम मूल्य सत्यापित वज़न पर निर्भर है।' : 'Final prices depend on verified weight and grade.')}</p>
+              <p>{__RELOOP_FIXTURES__ && demoMode ? (hindi ? 'ये केवल उदाहरण दरें हैं।' : 'Illustrative rates. Final prices depend on verified weight and grade.') : (hindi ? 'अंतिम मूल्य सत्यापित वज़न पर निर्भर है।' : 'Final prices depend on verified weight and grade.')}</p>
               <div className="estimate-fields">
                 <label>{hindi ? 'सामग्री' : 'Material'}
                   <select value={rate.material} onChange={(e) => setMaterial(e.target.value)}>

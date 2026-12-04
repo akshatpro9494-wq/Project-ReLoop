@@ -16,9 +16,17 @@ export default defineConfig({
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     },
   },
-  webServer: {
-    command: `NODE_ENV=production PORT=${port} npm start`,
+  projects: [
+    { name: 'fixtures', testMatch: 'reloop.spec.ts' },
+    { name: 'production', testMatch: 'production.spec.ts', use: { baseURL: `http://127.0.0.1:${port + 1}` } },
+  ],
+  webServer: [{
+    command: `npm run build:fixtures && NODE_ENV=production RELOOP_FIXTURE_SERVER=1 PORT=${port} npm start`,
     url: baseURL + '/api/health',
     reuseExistingServer: false,
-  },
+  }, {
+    command: `NODE_ENV=production PORT=${port + 1} npm start`,
+    url: `http://127.0.0.1:${port + 1}/api/health`,
+    reuseExistingServer: false,
+  }],
 });

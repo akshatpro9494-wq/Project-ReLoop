@@ -5,6 +5,8 @@ import { useReLoop } from '../context/ReLoopContext';
 import { formatInrFromPaise } from '../lib/lifecycle';
 
 export const OrdersPage: React.FC<{ trackMode?: boolean }> = ({ trackMode = false }) => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const [searchParams] = useSearchParams();
   const { pickupRequests, partners } = useReLoop();
 
@@ -36,10 +38,10 @@ export const OrdersPage: React.FC<{ trackMode?: boolean }> = ({ trackMode = fals
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs uppercase tracking-[0.12em] text-[#92785C] font-medium">
-            Collection Lifecycle & Tracking
+            {local("Collection Lifecycle & Tracking", "पिकअप की स्थिति")}
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
-            {trackMode ? 'Track a Collection' : 'Your Collection Orders'}
+            {trackMode ? local("Track a Collection", "पिकअप की स्थिति देखें") : local("Your Collection Orders", "आपके पिकअप अनुरोध")}
           </h1>
           <p className="text-sm text-[#55615A]">
             Distinguishes scheduled requests, collector progress, verified weight, external payment
@@ -51,14 +53,14 @@ export const OrdersPage: React.FC<{ trackMode?: boolean }> = ({ trackMode = fals
           to="/pickup"
           className="px-5 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
         >
-          Schedule New Pickup
+          {local("Schedule New Pickup", "नया पिकअप तय करें")}
         </Link>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#242D28]/12">
         <div className="relative flex-1 min-w-[220px]">
           <label htmlFor="orders-search" className="sr-only">
-            Search by reference code or item
+            {local("Search by reference code or item", "संदर्भ संख्या या वस्तु से खोजें")}
           </label>
           <Search
             className="w-4 h-4 text-[#55615A] absolute left-3 top-1/2 -translate-y-1/2"
@@ -119,7 +121,7 @@ export const OrdersPage: React.FC<{ trackMode?: boolean }> = ({ trackMode = fals
                       <span className="font-sans">{req.serviceCategory}</span>
                       <span aria-hidden="true"> · </span>
                       <span className="font-sans">{req.generalLocality}</span>
-                      {req.isDemoData && (
+                      {__RELOOP_FIXTURES__ && req.isDemoData && (
                         <>
                           <span aria-hidden="true"> · </span>
                           <span className="font-sans text-[#92785C]">Demo Order</span>

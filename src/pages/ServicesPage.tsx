@@ -216,7 +216,7 @@ export const ServicesPage: React.FC<{ activeCategory?: ServiceCategory }> = ({ a
                 <div className="pt-4 border-t border-[#242D28]/10 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-[#163D2B]">
-                      Indicative Scrap Rate Reference (Demo Partner Rates)
+                      Indicative partner scrap rates
                     </h3>
                     <span className="text-xs text-[#92785C]">
                       Final price determined by measured scale weight

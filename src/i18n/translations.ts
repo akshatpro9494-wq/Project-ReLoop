@@ -70,7 +70,6 @@ export interface TranslationBundle {
     statusReconciled: string;
   };
   common: {
-    demoBanner: string;
     offlineBanner: string;
     loading: string;
     save: string;
@@ -156,7 +155,6 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       statusReconciled: 'Manually Reconciled',
     },
     common: {
-      demoBanner: 'Public Demonstration Mode — Fictional Jabalpur listings, partners, and sample pickups are clearly labeled. Do not enter real banking credentials.',
       offlineBanner: 'Offline Mode — Cached views active. Drafts are saved locally and never auto-submitted without your confirmation.',
       loading: 'Loading...',
       save: 'Save',
@@ -240,7 +238,6 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       statusReconciled: 'मैन्युअल रूप से मिलान',
     },
     common: {
-      demoBanner: 'सार्वजनिक डेमो मोड — काल्पनिक जबलपुर लिस्टिंग, पार्टनर और नमूना पिकअप स्पष्ट रूप से चिह्नित हैं। वास्तविक बैंकिंग विवरण न डालें।',
       offlineBanner: 'ऑफ़लाइन मोड — कैश डेटा सक्रिय है। ड्राफ़्ट स्थानीय रूप से सुरक्षित हैं।',
       loading: 'लोड हो रहा है...',
       save: 'सहेजें',

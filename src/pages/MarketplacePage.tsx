@@ -10,7 +10,7 @@ const PAGE_SIZE = 9;
 const conditions = ['new', 'like_new', 'good', 'fair', 'for_parts', 'scrap'];
 
 export function MarketplacePage() {
-  const { listings, savedListingIds, toggleSavedListing, t, lang } = useReLoop();
+  const { listings, savedListingIds, toggleSavedListing, t, lang, firebaseUser } = useReLoop();
   const hindi = lang === 'hi';
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
@@ -114,18 +114,20 @@ export function MarketplacePage() {
                   <SafeImage src={item.imageUrls[0]} alt="" />
                 </Link>
                 <div className="market-item-copy">
-                  <p>{item.generalLocality} · {item.condition.replaceAll('_', ' ')}{item.isDemoData ? (hindi ? ' · नमूना' : ' · Demo') : ''}</p>
+                  <p>{item.generalLocality} · {item.condition.replaceAll('_', ' ')}{__RELOOP_FIXTURES__ && item.isDemoData ? (hindi ? ' · नमूना' : ' · Demo') : ''}</p>
                   <h2><Link to={`/listings/${item.id}`} viewTransition>{item.title}</Link></h2>
                   <div><strong>{item.indicativePricePaise > 0 ? formatInrFromPaise(item.indicativePricePaise) : hindi ? 'मुफ़्त / अदला-बदली' : 'Free / exchange'}</strong><span>{item.availability}</span></div>
                 </div>
-                <button type="button" className="market-icon item-save" aria-pressed={isSaved} aria-label={`${hindi ? 'सहेजें' : 'Save'} ${item.title}`} onClick={() => toggleSavedListing(item.id)}><Bookmark size={19} fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" /></button>
+                {!__RELOOP_FIXTURES__ && !firebaseUser ? (
+                  <Link className="market-icon item-save" to="/login" state={{ returnTo: '/marketplace' + (params.size ? '?' + params : '') }} aria-label={hindi ? 'सहेजने के लिए साइन इन करें' : 'Sign in to save'}><Bookmark size={19} aria-hidden="true" /></Link>
+                ) : <button type="button" className="market-icon item-save" aria-pressed={isSaved} aria-label={`${hindi ? 'सहेजें' : 'Save'} ${item.title}`} onClick={() => toggleSavedListing(item.id)}><Bookmark size={19} fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" /></button>}
               </li>
             );
           })}
         </ul>
       ) : (
         <div className="market-empty">
-          <h2>{hindi ? 'कोई वस्तु नहीं मिली' : 'No matching listings'}</h2>
+          <h2>{hindi ? 'कोई वस्तु नहीं मिली' : catalog.length ? 'No matching listings' : 'No listings available in your area yet'}</h2>
           <button type="button" className="text-link" onClick={() => setParams(listView ? { view: 'list' } : {}, { preventScrollReset: true })}>
             {hindi ? 'फ़िल्टर हटाएँ' : 'Clear filters'}<ArrowRight size={16} aria-hidden="true" />
           </button>

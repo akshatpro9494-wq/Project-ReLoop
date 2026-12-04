@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { useReLoop } from '../context/ReLoopContext';
 import type { UploadedPhotoItem } from '../features/camera/CameraImageUploader';
 import { OptionalAiAssistPanel } from '../features/ai/OptionalAiAssistPanel';
-import { JABALPUR_LOCALITIES } from '../lib/demoData';
+import { JABALPUR_LOCALITIES } from '../lib/jabalpur';
 import { deleteLocalDraft, getLocalDraft, saveLocalDraft } from '../lib/drafts';
 import { itemConditionSchema, listingInputSchema, serviceCategorySchema } from '../schemas/reloop';
 import type { ItemCondition, ServiceCategory } from '../types/domain';
@@ -14,6 +14,8 @@ const steps = ['Category', 'Photos', 'Item details', 'Location', 'Review'];
 const DRAFT_ID = 'draft_create_listing';
 
 export const CreateListingPage: React.FC = () => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const route = useLocation();
@@ -47,7 +49,7 @@ export const CreateListingPage: React.FC = () => {
   const [draftState, setDraftState] = useState<'idle' | 'saved_locally'>('idle');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [entityId] = useState(() => `lst_${Date.now()}`);
+  const [entityId] = useState(() => `lst_${crypto.randomUUID()}`);
 
   // Recover offline draft if saved locally
   useEffect(() => {
@@ -129,7 +131,7 @@ export const CreateListingPage: React.FC = () => {
     inFlight.current = true;
     setSubmitting(true);
     try {
-      const created = await createListing(parsed.data);
+      const created = await createListing(parsed.data, entityId);
       retainDemoPhotos.current = created.isDemoData;
       await deleteLocalDraft(DRAFT_ID);
       navigate(`/listings/${created.id}`);
@@ -145,10 +147,10 @@ export const CreateListingPage: React.FC = () => {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-[0.12em] text-[#92785C] font-medium">
-          {demoMode ? 'Public Demo Listing' : 'Publish to ReLoop Marketplace'}
+          {__RELOOP_FIXTURES__ && demoMode ? 'Public Demo Listing' : 'Publish to ReLoop Marketplace'}
         </p>
         <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
-          Create Circular Listing
+          {local("Create Circular Listing", "वस्तु सूचीबद्ध करें")}
         </h1>
         <p className="text-sm text-[#55615A]">
           Only your generalized locality is published. Drafts are saved locally in IndexedDB until
@@ -180,7 +182,7 @@ export const CreateListingPage: React.FC = () => {
         {step === 0 && <section className="stage-panel">
           <div>
             <label htmlFor="lst-cat" className="block text-xs font-medium text-[#242D28] mb-1">
-              Service Category
+              {local("Service Category", "सेवा श्रेणी")}
             </label>
             <select
               id="lst-cat"
@@ -206,7 +208,7 @@ export const CreateListingPage: React.FC = () => {
         {step === 2 && <section className="stage-panel space-y-5">
         <div>
           <label htmlFor="lst-title" className="block text-xs font-medium text-[#242D28] mb-1">
-            Item Title
+            {local("Item Title", "वस्तु का नाम")}
           </label>
           <input
             id="lst-title"
@@ -221,7 +223,7 @@ export const CreateListingPage: React.FC = () => {
 
         <div>
           <label htmlFor="lst-desc" className="block text-xs font-medium text-[#242D28] mb-1">
-            Description & Condition Notes
+            {local("Description & Condition Notes", "विवरण और स्थिति")}
           </label>
           <textarea
             id="lst-desc"
@@ -247,7 +249,7 @@ export const CreateListingPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label htmlFor="lst-mat" className="block text-xs font-medium text-[#242D28] mb-1">
-              Material
+              {local("Material", "सामग्री")}
             </label>
             <input
               id="lst-mat"
@@ -261,7 +263,7 @@ export const CreateListingPage: React.FC = () => {
 
           <div>
             <label htmlFor="lst-cond" className="block text-xs font-medium text-[#242D28] mb-1">
-              Condition
+              {local("Condition", "स्थिति")}
             </label>
             <select
               id="lst-cond"
@@ -279,7 +281,7 @@ export const CreateListingPage: React.FC = () => {
 
           <div>
             <label htmlFor="lst-qty" className="block text-xs font-medium text-[#242D28] mb-1">
-              Quantity
+              {local("Quantity", "मात्रा")}
             </label>
             <input
               id="lst-qty"
@@ -296,7 +298,7 @@ export const CreateListingPage: React.FC = () => {
         {step === 3 && <section className="stage-panel space-y-3">
           <div>
             <label htmlFor="lst-loc" className="block text-xs font-medium text-[#242D28] mb-1">
-              General Locality (Jabalpur)
+              {local("General Locality (Jabalpur)", "क्षेत्र (जबलपुर)")}
             </label>
             <select
               id="lst-loc"
@@ -318,7 +320,7 @@ export const CreateListingPage: React.FC = () => {
           <dl className="checkout-summary">
             <div><dt className="font-semibold">Item</dt><dd>{title}</dd></div>
             <div><dt className="font-semibold">Locality</dt><dd>{generalLocality}</dd></div>
-            <div><dt className="font-semibold">Photos</dt><dd>{photos.filter((photo) => photo.status === 'uploaded' || photo.status === 'demo_local').length}</dd></div>
+            <div><dt className="font-semibold">{local("Photos", "तस्वीरें")}</dt><dd>{photos.filter((photo) => photo.status === 'uploaded' || photo.status === 'demo_local').length}</dd></div>
           </dl>
           {serviceCategory !== 'donate' && <div>
             <label htmlFor="lst-price" className="block text-xs font-medium text-[#242D28] mb-1">
@@ -355,14 +357,14 @@ export const CreateListingPage: React.FC = () => {
             }}
             className="px-4 py-2.5 rounded-xl border border-[#242D28]/20 text-sm font-medium text-[#242D28]"
           >
-            {step === 0 ? 'Cancel' : 'Back'}
+            {step === 0 ? local("Cancel", "रद्द करें") : local("Back", "वापस")}
           </button>
           <button
             type="submit"
             disabled={submitting || authLoading || (step === 4 && !demoMode && !operationalConfig.liveListingsEnabled)}
             className="px-6 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50] disabled:opacity-50"
           >
-            {submitting ? 'Publishing…' : step < 4 ? 'Continue' : demoMode ? 'Create demo listing' : 'Publish listing'}
+            {submitting ? 'Publishing…' : step < 4 ? local("Continue", "जारी रखें") : __RELOOP_FIXTURES__ && demoMode ? 'Create demo listing' : local("Publish listing", "लिस्टिंग प्रकाशित करें")}
           </button>
         </div>
       </form>

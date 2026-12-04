@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: npm
@@ -39,3 +39,12 @@ jobs:
 
       - name: Browser regression tests
         run: npm run test:browser
+
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Firestore and Storage integration tests
+        run: npx --yes firebase-tools@15.38.1 emulators:exec --config firebase.emulators.json --project demo-reloop-p3 --only firestore,storage "npm run test:integration"

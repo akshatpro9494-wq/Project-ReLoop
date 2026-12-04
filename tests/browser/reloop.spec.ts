@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 
-const photo = path.resolve('public/photos/demo-lamp.webp');
+const photo = path.resolve('tests/fixtures/photos/demo-lamp.webp');
 
 test('homepage has working imagery and fits eight viewport widths in English and Hindi', async ({ page }, testInfo) => {
   const failures: string[] = [];
@@ -116,7 +116,7 @@ test('pickup accepts geolocation, preserves location, and creates an isolated de
 test('role-gated pages and app routes survive direct production requests', async ({ page, request }) => {
   const health = await request.get('/api/health');
   expect(health.ok()).toBe(true);
-  expect((await health.json()).readiness.mode).toBe('demo');
+  expect((await health.json()).readiness.mode).toBe('public');
   expect((await request.get('/api/nonexistent')).status()).toBe(404);
   for (const [route, heading] of [
     ['/profile', /citizen profile/i], ['/settings/payouts', /upi payout/i], ['/dashboard', /welcome/i],

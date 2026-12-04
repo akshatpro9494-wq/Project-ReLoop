@@ -12,14 +12,14 @@ Circular resource recovery, repair, donation, and verified scrap logistics start
 
 ## Local development
 
-Use Node.js 24 and npm. The lockfile is committed and the local demo runs with no service credentials.
+Use Node.js 24 and npm. The public build opens for browsing without Firebase configuration. Account and booking actions require authorized Firebase services.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-The app and `/api/health` use port 3000 by default. Copy `.env.example` to an ignored `.env` only when you need optional integrations. Demo listings, bookings, and attached previews stay in the current browser session. IndexedDB stores local form drafts.
+The app and `/api/health` use port 3000 by default. Configure the Firebase Web SDK variables in a private local `.env` for development with a project you are authorized to use.
 
 ## Verification
 
@@ -30,8 +30,9 @@ npm test
 npm run build
 npx playwright install chromium
 npm run test:browser
+npx --yes firebase-tools@15.38.1 emulators:exec --config firebase.emulators.json --project demo-reloop-p3 --only firestore,storage "npm run test:integration"
 ```
 
-Set `RELOOP_CHROMIUM_PATH` to use an installed Chromium binary. The browser suite starts Express in production mode against `dist`. To run that server interactively after building, use `NODE_ENV=production npm start`.
+Playwright runs the production build and a separate local-only fixture build. Set `RELOOP_CHROMIUM_PATH` to use an installed Chromium. The integration suite uses Java 21 and a synthetic emulator project. To serve the public production build interactively, run `NODE_ENV=production npm start`.
 
-See [deployment configuration](docs/DEPLOYMENT.md) and the [P2 implementation report](docs/P2_FINAL_IMPLEMENTATION_REPORT.md).
+See [deployment configuration](docs/DEPLOYMENT.md), [blueprint traceability](docs/REQUIREMENTS_TRACEABILITY_MATRIX.md), and the [P3 production report](docs/P3_FINAL_PRODUCTION_REPORT.md).

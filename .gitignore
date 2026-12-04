@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+dist-fixture/
+dev-dist/
+.vercel/
+.firebase/

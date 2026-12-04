@@ -15,11 +15,15 @@ export const ListingDetailPage: React.FC = () => {
     toggleSavedListing,
     firebaseUser,
     demoMode,
+    editListing,
     updateListingAvailability,
     deleteListing,
   } = useReLoop();
 
   const listing = listings.find((l) => l.id === id);
+  const [edit, setEdit] = useState<{ title: string; description: string }>();
+  const [editError, setEditError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [selection, setSelection] = useState({ listingId: id, index: 0 });
   const selectedIdx = selection.listingId === id ? selection.index : 0;
 
@@ -94,7 +98,7 @@ export const ListingDetailPage: React.FC = () => {
               <span>{listing.serviceCategory}</span>
               <span aria-hidden="true"> · </span>
               <span>{listing.generalLocality}, Jabalpur</span>
-              {listing.isDemoData && (
+              {__RELOOP_FIXTURES__ && listing.isDemoData && (
                 <>
                   <span aria-hidden="true"> · </span>
                   <span className="text-[#92785C]">Synthetic Demo Listing</span>
@@ -158,6 +162,23 @@ export const ListingDetailPage: React.FC = () => {
           {isOwner && (
             <div className="pt-4 border-t border-[#242D28]/10 space-y-3">
               <p className="text-xs font-semibold text-[#163D2B]">Manage Your Listing</p>
+              {edit ? (
+                <form className="grid gap-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  setSaving(true);
+                  setEditError('');
+                  void editListing(listing.id, edit).then(() => setEdit(undefined))
+                    .catch(() => setEditError('Could not save your listing changes.'))
+                    .finally(() => setSaving(false));
+                }}>
+                  <label className="grid gap-1">Title<input className="rounded border p-2" required minLength={3} maxLength={120} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>
+                  <label className="grid gap-1">Description<textarea className="rounded border p-2" required minLength={10} maxLength={1500} value={edit.description} onChange={(event) => setEdit({ ...edit, description: event.target.value })} /></label>
+                  <div className="flex gap-2"><button className="action-primary" disabled={saving}>Save changes</button><button type="button" className="action-secondary" disabled={saving} onClick={() => setEdit(undefined)}>Cancel</button></div>
+                </form>
+              ) : (
+                <button type="button" className="action-secondary" onClick={() => setEdit({ title: listing.title, description: listing.description })}>Edit listing</button>
+              )}
+              {editError && <p role="alert" className="text-sm text-red-800">{editError}</p>}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -174,8 +195,12 @@ export const ListingDetailPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await deleteListing(listing.id);
-                    navigate('/marketplace');
+                    try {
+                      await deleteListing(listing.id);
+                      navigate('/marketplace');
+                    } catch {
+                      setEditError('Could not delete the listing. Please try again.');
+                    }
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
                 >

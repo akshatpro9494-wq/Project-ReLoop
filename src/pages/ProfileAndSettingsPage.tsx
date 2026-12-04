@@ -12,6 +12,8 @@ interface ProfileAndSettingsPageProps {
 export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
   section = 'profile',
 }) => {
+  const language = useReLoop().lang;
+  const local = (english: string, hindi: string) => language === 'hi' ? hindi : english;
   const {
     firebaseUser,
     authLoading,
@@ -110,16 +112,16 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#242D28]/10 pb-6">
         <div className="space-y-1">
           <p className="text-xs font-medium uppercase tracking-wider text-[#287A50]">
-            Account & Privacy Controls
+            {local("Account & Privacy Controls", "खाता और गोपनीयता")}
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#163D2B]">
             {section === 'payouts'
               ? t.payments.payoutTitle
               : section === 'addresses'
-              ? 'Saved Pickup Addresses'
+              ? local("Saved Pickup Addresses", "सहेजे गए पिकअप पते")
               : section === 'login'
-              ? 'Sign In to ReLoop'
-              : 'Citizen Profile & Settings'}
+              ? local("Sign In to ReLoop", "ReLoop में साइन इन करें")
+              : local("Citizen Profile & Settings", "प्रोफ़ाइल और सेटिंग्स")}
           </h1>
         </div>
 
@@ -142,7 +144,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
                 : 'bg-white border-[#242D28]/15 text-[#163D2B]'
             }`}
           >
-            Addresses
+            {local("Addresses", "पते")}
           </Link>
           <Link
             to="/settings/payouts"
@@ -152,7 +154,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
                 : 'bg-white border-[#242D28]/15 text-[#163D2B]'
             }`}
           >
-            UPI Payouts
+            {local("UPI Payouts", "UPI भुगतान प्राप्ति")}
           </Link>
         </nav>
       </header>
@@ -162,12 +164,12 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-xl font-semibold text-[#163D2B]">
-              {firebaseUser ? firebaseUser.displayName || 'Signed-in Citizen' : 'Public Demonstration Mode'}
+              {firebaseUser ? firebaseUser.displayName || 'Signed-in Citizen' : local("Your ReLoop account", "आपका ReLoop खाता")}
             </h2>
             <p className="text-sm text-[#55615A]">
               {firebaseUser
                 ? `Signed in via Google (${firebaseUser.email || firebaseUser.uid}) · Authoritative role: ${effectiveRole}`
-                : isFirebaseConfigured ? 'Sign in to manage listings, pickup addresses, and bookings.' : 'Google sign-in is unavailable in this demo environment.'}
+                : isFirebaseConfigured ? 'Sign in to manage listings, pickup addresses, and bookings.' : 'Google sign-in is currently unavailable.'}
             </p>
           </div>
 
@@ -188,7 +190,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
               className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50] transition-colors"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
-              <span>Continue with Google</span>
+              <span>{local("Continue with Google", "Google से जारी रखें")}</span>
             </button>
           )}
         </div>
@@ -229,7 +231,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
           {firebaseUser && <form onSubmit={(e) => void handleSavePayout(e)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block space-y-1.5 text-xs font-medium text-[#163D2B]">
-                <span>Preferred Scrap Payout Method</span>
+                <span>{local("Preferred Scrap Payout Method", "कबाड़ भुगतान पाने की पसंद")}</span>
                 <select
                   value={prefMethod}
                   onChange={(e) => setPrefMethod(e.target.value as 'upi' | 'cash_on_pickup')}
@@ -241,7 +243,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
               </label>
 
               <label className="block space-y-1.5 text-xs font-medium text-[#163D2B]">
-                <span>Account Holder Name</span>
+                <span>{local("Account Holder Name", "खाताधारक का नाम")}</span>
                 <input
                   type="text"
                   value={holderName}
@@ -254,7 +256,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
 
             {prefMethod === 'upi' && (
               <label className="block space-y-1.5 text-xs font-medium text-[#163D2B]">
-                <span>Private UPI ID</span>
+                <span>{local("Private UPI ID", "निजी UPI आईडी")}</span>
                 <input
                   type="text"
                   value={upiInput}
@@ -291,7 +293,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
                 disabled={payoutBusy}
                 className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50] transition-colors"
               >
-                Save Payout Preference
+                {local("Save Payout Preference", "भुगतान की पसंद सहेजें")}
               </button>
               {privateProfile?.upiId && (
                 <button
@@ -304,7 +306,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
                   }}
                   className="px-4 py-2.5 min-h-[44px] rounded-xl border border-red-300 text-red-700 text-sm font-medium hover:bg-red-50"
                 >
-                  Remove Saved UPI ID
+                  {local("Remove Saved UPI ID", "सहेजी गई UPI आईडी हटाएँ")}
                 </button>
               )}
             </div>
@@ -354,7 +356,8 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
             </div>
           )}
 
-          <form onSubmit={(e) => void handleAddAddress(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          {!firebaseUser && <p className="text-sm text-charcoal-muted">Sign in to manage pickup addresses.</p>}
+          {firebaseUser && <form onSubmit={(e) => void handleAddAddress(e).catch(() => setAddrFeedback('Could not save this address.'))} className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
             <input
               type="text"
               value={addrLabel}
@@ -388,9 +391,9 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
               type="submit"
               className="px-4 py-2.5 min-h-[44px] rounded-xl bg-[#163D2B] text-[#F7F6EF] text-sm font-medium hover:bg-[#287A50]"
             >
-              Add Saved Address
+              {local("Add Saved Address", "पता सहेजें")}
             </button>
-          </form>
+          </form>}
           {addrFeedback && <p className="text-xs text-[#287A50]">{addrFeedback}</p>}
         </section>
       )}
@@ -401,7 +404,7 @@ export const ProfileAndSettingsPage: React.FC<ProfileAndSettingsPageProps> = ({
           <Shield className="w-5 h-5 text-[#287A50] shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
             <h2 className="font-display text-lg font-semibold text-[#163D2B]">
-              Data Controls & Account Deletion
+              {local("Data Controls & Account Deletion", "डेटा नियंत्रण और खाता हटाना")}
             </h2>
             <p className="text-xs text-[#55615A] leading-relaxed">
               Images uploaded to ReLoop have EXIF/GPS metadata stripped in-browser before transfer. When signed in, you can permanently delete your profile, private UPI preferences, and saved addresses below.

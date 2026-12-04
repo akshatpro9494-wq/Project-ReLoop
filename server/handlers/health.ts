@@ -11,9 +11,9 @@ export function buildHealthPayload() {
     readiness: {
       applicationAvailable: true,
       firebaseConfigured: cfg.firebaseConfigured,
-      authReady: cfg.firebaseConfigured,
+      authConfigured: cfg.firebaseConfigured,
       databaseConfigured: Boolean(cfg.firebaseConfigured && cfg.firestoreDatabaseId),
-      databasePersistenceVerified: false, // Verified client-side via getDocFromServer('test/connection')
+      databasePersistenceVerified: false,
       storageProvider: cfg.storageProvider,
       storageConfigured: cfg.storageProvider !== 'disabled',
       externalUpiConfigured: cfg.confirmedUpiConfigured,
